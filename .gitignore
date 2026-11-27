@@ -1,20 +1,21 @@
-# OS & IDE
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
+# Internal planning & raw task files (not for git history)
+PLAN.md
+TZ.md
+тз.png
 
-# Environment
-.env
-.env.*
-!.env.example
-
-# Dependencies & Build
+# Node / Client / MCP
 node_modules/
 dist/
-build/
+.vite/
+
+# Clojure / Leiningen
 target/
-__pycache__/
-*.py[cod]
-.venv/
-venv/
+.lein-*
+.nrepl-port
+.clj-kondo/
+
+# Local secrets & OS noise
+.env
+.env.local
+.DS_Store
+Thumbs.db
