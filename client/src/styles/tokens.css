@@ -1,0 +1,62 @@
+:root {
+  color-scheme: dark;
+
+  /* Elevation layers (matte stepped luminance over drop shadows) */
+  --bg-canvas: #0c0c0c;
+  --bg-panel: #121212;
+  --bg-card: #161616;
+  --bg-control: #202020;
+  --bg-hover: #272727;
+
+  /* Typography colors */
+  --text: #ececec;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  /* Subpixel borders */
+  --border: #272727;
+  --border-subtle: #1f1f1f;
+  --border-hairline: color-mix(in srgb, var(--text) 10%, transparent);
+
+  /* Mathematical interactive accent (MRKT color-mix formula) */
+  --accent: #7853ff;
+  --accent-soft: color-mix(in srgb, var(--accent) 80%, #fff);
+  --accent-hover: color-mix(in srgb, var(--accent) 90%, #fff);
+  --accent-active: color-mix(in srgb, var(--accent) 90%, #000);
+  --accent-deep: color-mix(in srgb, var(--accent) 70%, #000);
+  --accent-tint: color-mix(in srgb, var(--accent) 15%, transparent);
+  --accent-edge: color-mix(in srgb, var(--accent) 30%, transparent);
+
+  /* Status tokens (translucent tint + subtle hairline) */
+  --status-success: #4ade80;
+  --status-success-bg: rgba(74, 222, 128, 0.12);
+  --status-success-border: rgba(74, 222, 128, 0.25);
+
+  --status-warning: #ffd089;
+  --status-warning-bg: rgba(255, 208, 137, 0.12);
+  --status-warning-border: rgba(255, 208, 137, 0.25);
+
+  --status-danger: #f472b6;
+  --status-danger-bg: rgba(244, 114, 182, 0.12);
+  --status-danger-border: rgba(244, 114, 182, 0.25);
+
+  --status-info: #38bdf8;
+  --status-info-bg: rgba(56, 189, 248, 0.12);
+  --status-info-border: rgba(56, 189, 248, 0.25);
+
+  /* Scrollbar variables (contrast >= 3:1 against dark track) */
+  --scrollbar-thumb: #5c5c63;
+  --scrollbar-track: transparent;
+
+  /* Fonts */
+  --font-sans: "Inter Tight", "SF Pro Rounded", Inter, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Geometry & timing */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --transition-fast: 0.15s ease;
+
+  accent-color: var(--accent);
+}
