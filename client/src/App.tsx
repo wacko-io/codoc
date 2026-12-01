@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react"
 import type { FormEvent, SyntheticEvent } from "react"
+import { BlockEditor } from "./components/BlockEditor"
 import { HeaderBar } from "./components/HeaderBar"
 import { USERNAME_STORAGE_KEY, appReducer, initialState } from "./store"
 import { createWsClient } from "./ws"
@@ -70,6 +71,10 @@ export function App() {
     setIsNameModalOpen(false)
   }
 
+  function handleSendIdiom(idiom: string) {
+    wsRef.current?.sendIdiom(idiom)
+  }
+
   return (
     <div className="app-shell">
       <HeaderBar
@@ -101,26 +106,11 @@ export function App() {
           </div>
 
           <div className="pane-body scroll-area">
-            {state.blocks.length > 0 ? (
-              <div className="doc-preview-list">
-                {state.blocks.map(block => (
-                  <article key={block.id} className="doc-preview-block">
-                    <div className="doc-preview-index">
-                      #{block.id} · {block.kind === "heading" ? "Заголовок" : "Абзац"}
-                    </div>
-                    {block.kind === "heading" ? (
-                      <h3 className="doc-preview-heading">{block.text}</h3>
-                    ) : (
-                      <p className="doc-preview-paragraph">{block.text}</p>
-                    )}
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className="empty-slot">
-                Подключение к серверу — блоки документа появятся здесь автоматически.
-              </div>
-            )}
+            <BlockEditor
+              blocks={state.blocks}
+              disabled={state.connectionStatus !== "connected"}
+              onSendIdiom={handleSendIdiom}
+            />
           </div>
 
           <div className="pane-footer">

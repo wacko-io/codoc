@@ -252,6 +252,231 @@ button {
   color: var(--text);
 }
 
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Collaborative block editor */
+.block-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.block-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.block-card {
+  padding: 10px 14px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.block-card:hover {
+  border-color: var(--border);
+}
+
+.block-card:focus-within {
+  border-color: var(--accent-edge);
+  background: #18181b;
+}
+
+.block-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.block-index {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.block-kind-btn {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-control);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.block-kind-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.block-kind-btn--heading {
+  color: var(--accent-soft);
+  background: var(--accent-tint);
+  border-color: var(--accent-edge);
+}
+
+.block-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.45;
+  transition: opacity var(--transition-fast);
+}
+
+.block-card:hover .block-actions,
+.block-card:focus-within .block-actions {
+  opacity: 1;
+}
+
+.block-action-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.block-action-btn:hover:not(:disabled) {
+  background: var(--bg-control);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.block-action-btn--danger:hover:not(:disabled) {
+  color: var(--status-danger);
+  background: var(--status-danger-bg);
+  border-color: var(--status-danger-border);
+}
+
+.block-action-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.growable-textarea--heading {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.growable-textarea--paragraph {
+  font-size: 14.5px;
+  font-weight: 400;
+  line-height: 1.65;
+  color: #d4d4d8;
+}
+
+.block-textarea {
+  display: block;
+  width: 100%;
+  height: auto;
+  field-sizing: content;
+  min-block-size: 1.5lh;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  resize: vertical;
+  overflow-wrap: break-word;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+.block-textarea:focus {
+  outline: none;
+}
+
+.block-textarea::placeholder {
+  color: var(--text-muted);
+}
+
+/* Fallback for browsers without field-sizing: content */
+@supports not (field-sizing: content) {
+  .growable-textarea {
+    display: grid;
+  }
+
+  .growable-textarea::after,
+  .growable-textarea > .block-textarea {
+    grid-area: 1 / 1 / 2 / 2;
+    font: inherit;
+    letter-spacing: inherit;
+    padding: 2px 0;
+  }
+
+  .growable-textarea::after {
+    content: attr(data-replicated-value) " ";
+    white-space: pre-wrap;
+    visibility: hidden;
+    word-break: break-word;
+  }
+
+  .growable-textarea > .block-textarea {
+    resize: none;
+    overflow: hidden;
+  }
+}
+
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.editor-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.editor-hint {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.empty-slot-text {
+  margin: 0;
+}
+
 /* Main two-column workspace (65% editor / 35% chat) */
 .workspace-grid {
   display: grid;
