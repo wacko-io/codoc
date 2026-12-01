@@ -1,7 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from "react"
 import type { FormEvent, SyntheticEvent } from "react"
 import { BlockEditor } from "./components/BlockEditor"
+import { ChatPanel } from "./components/ChatPanel"
 import { HeaderBar } from "./components/HeaderBar"
+import { IdiomBar } from "./components/IdiomBar"
 import { USERNAME_STORAGE_KEY, appReducer, initialState } from "./store"
 import { createWsClient } from "./ws"
 
@@ -114,9 +116,10 @@ export function App() {
           </div>
 
           <div className="pane-footer">
-            <span className="pane-meta">
-              Панель команд-идиом будет подключена в следующем этапе
-            </span>
+            <IdiomBar
+              disabled={state.connectionStatus !== "connected"}
+              onSendIdiom={handleSendIdiom}
+            />
           </div>
         </section>
 
@@ -126,24 +129,13 @@ export function App() {
             <span className="pane-meta">сообщений: {state.messages.length}</span>
           </div>
 
-          <div className="pane-body scroll-area">
-            {state.messages.length > 0 ? (
-              <div className="doc-preview-list">
-                {state.messages.map(msg => (
-                  <div key={msg.id} className="doc-preview-block">
-                    <div className="doc-preview-index">
-                      {msg.role === "bot" ? `@${msg.user}` : msg.user}
-                    </div>
-                    <p className="doc-preview-paragraph">{msg.text}</p>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="empty-slot">
-                Лента чата и управление @bot появятся здесь.
-              </div>
-            )}
-          </div>
+          <ChatPanel
+            messages={state.messages}
+            username={state.username}
+            botStatus={state.botStatus}
+            disabled={state.connectionStatus !== "connected"}
+            onSendIdiom={handleSendIdiom}
+          />
         </aside>
       </main>
 
