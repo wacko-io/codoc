@@ -1,0 +1,262 @@
+import { randomUUID } from "node:crypto"
+import { mkdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises"
+import { setTimeout as delay } from "node:timers/promises"
+
+const blockKinds = ["heading", "paragraph"] as const
+
+type Arguments = Record<string, unknown>
+type Block = { kind: (typeof blockKinds)[number]; text: string }
+type Note = { id: number; title: string; body: string }
+type StructureIssue = {
+  blockIndex: number
+  code: "empty_block" | "consecutive_headings" | "long_paragraph" | "duplicate_text"
+  message: string
+}
+
+interface Tool {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+  run: (args: Arguments) => object | Promise<object>
+}
+
+export class InvalidToolArguments extends Error {}
+
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+const blocksInputSchema = {
+  type: "object",
+  properties: {
+    blocks: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { kind: { type: "string", enum: blockKinds }, text: { type: "string" } },
+        required: ["kind", "text"]
+      }
+    }
+  },
+  required: ["blocks"]
+}
+
+function isBlock(value: unknown): value is Block {
+  return isObject(value) &&
+    (value.kind === "heading" || value.kind === "paragraph") &&
+    typeof value.text === "string"
+}
+
+function readBlocks({ blocks }: Arguments): readonly Block[] {
+  if (!Array.isArray(blocks) || !blocks.every(isBlock)) {
+    throw new InvalidToolArguments("blocks должен содержать блоки с kind и text")
+  }
+  return blocks
+}
+
+function docStats(args: Arguments) {
+  const blocks = readBlocks(args)
+  let headings = 0
+  let words = 0
+  let chars = 0
+
+  for (const { kind, text } of blocks) {
+    if (kind === "heading") headings++
+    words += text.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)?.length ?? 0
+    chars += Array.from(text).length
+  }
+
+  return {
+    totalBlocks: blocks.length,
+    headings,
+    paragraphs: blocks.length - headings,
+    words,
+    chars,
+    readingTimeMin: Number((words / 200).toFixed(2))
+  }
+}
+
+const templates = {
+  report: [
+    { kind: "heading", text: "Отчёт о работе" },
+    { kind: "paragraph", text: "Сформулируйте цель работы и опишите, как её выполняли." },
+    { kind: "heading", text: "Результаты и выводы" },
+    { kind: "paragraph", text: "Перечислите результаты и сопоставьте их с целью работы." }
+  ],
+  notes: [
+    { kind: "heading", text: "Конспект" },
+    { kind: "paragraph", text: "Запишите тему, дату и основные тезисы." },
+    { kind: "heading", text: "Вопросы для повторения" },
+    { kind: "paragraph", text: "Отметьте вопросы, на которые ещё нужно найти ответ." }
+  ],
+  plan: [
+    { kind: "heading", text: "План работы" },
+    { kind: "paragraph", text: "Опишите ожидаемый результат и перечислите шаги по порядку." },
+    { kind: "heading", text: "Сроки и ответственные" },
+    { kind: "paragraph", text: "Укажите срок и ответственного для каждого шага." }
+  ],
+  readme: [
+    { kind: "heading", text: "О проекте" },
+    { kind: "paragraph", text: "Кратко опишите назначение проекта и его основные возможности." },
+    { kind: "heading", text: "Установка и запуск" },
+    { kind: "paragraph", text: "Укажите требования к окружению и команды для запуска проекта." }
+  ]
+} satisfies Record<string, readonly Block[]>
+
+function getTemplate({ name }: Arguments) {
+  if (typeof name !== "string" || !Object.hasOwn(templates, name)) {
+    throw new InvalidToolArguments("Допустимые имена шаблонов: report, notes, plan, readme")
+  }
+  return { name, blocks: templates[name as keyof typeof templates] }
+}
+
+function checkStructure(args: Arguments) {
+  const blocks = readBlocks(args)
+  const issues: StructureIssue[] = []
+  const firstTextIndex = new Map<string, number>()
+
+  blocks.forEach(({ kind, text }, index) => {
+    const blockIndex = index + 1
+    if (text.trim() === "") {
+      issues.push({ blockIndex, code: "empty_block", message: "Блок пуст" })
+    }
+    if (kind === "heading" && blocks[index - 1]?.kind === "heading") {
+      issues.push({ blockIndex, code: "consecutive_headings", message: "Два заголовка подряд" })
+    }
+    if (kind === "paragraph" && Array.from(text).length > 400) {
+      issues.push({ blockIndex, code: "long_paragraph", message: "Абзац длиннее 400 символов" })
+    }
+    const first = firstTextIndex.get(text)
+    if (first === undefined) {
+      firstTextIndex.set(text, blockIndex)
+    } else {
+      issues.push({ blockIndex, code: "duplicate_text", message: `Текст повторяет блок #${first}` })
+    }
+  })
+
+  return { ok: issues.length === 0, issues }
+}
+
+const notesFile = new URL("../src/notes.json", import.meta.url)
+const notesLock = new URL("notes.json.lock", notesFile)
+
+function isNote(value: unknown): value is Note {
+  return isObject(value) && typeof value.id === "number" &&
+    Number.isSafeInteger(value.id) && value.id > 0 &&
+    typeof value.title === "string" && typeof value.body === "string"
+}
+
+async function readNotes(): Promise<Note[]> {
+  const notes: unknown = JSON.parse(await readFile(notesFile, "utf8"))
+  if (!Array.isArray(notes) || !notes.every(isNote)) {
+    throw new Error("Некорректный формат notes.json")
+  }
+  return notes
+}
+
+async function lockNotes() {
+  // Несколько MCP-процессов могут добавлять заметки в один файл.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await mkdir(notesLock)
+      return
+    } catch (error) {
+      if (!isObject(error) || error.code !== "EEXIST" || attempt >= 40) throw error
+      await delay(25)
+    }
+  }
+}
+
+async function addNote(title: string, body: string): Promise<Note[]> {
+  const pending = new URL(`notes.json.${randomUUID()}.tmp`, notesFile)
+  await lockNotes()
+  try {
+    const notes = await readNotes()
+    const id = notes.reduce((max, note) => Math.max(max, note.id), 0) + 1
+    if (!Number.isSafeInteger(id)) throw new Error("Исчерпан диапазон идентификаторов заметок")
+    notes.push({ id, title, body })
+    await writeFile(pending, JSON.stringify(notes, null, 2) + "\n", { flag: "wx" })
+    await rename(pending, notesFile)
+    return notes
+  } finally {
+    try {
+      await rm(pending, { force: true })
+    } finally {
+      await rmdir(notesLock)
+    }
+  }
+}
+
+async function notesStore({ op, query, title, body }: Arguments) {
+  if (op !== "list" && op !== "search" && op !== "add") {
+    throw new InvalidToolArguments("op должен быть list, search или add")
+  }
+  if ((query !== undefined && typeof query !== "string") ||
+      (title !== undefined && typeof title !== "string") ||
+      (body !== undefined && typeof body !== "string")) {
+    throw new InvalidToolArguments("query, title и body должны быть строками")
+  }
+
+  if (op === "add") {
+    if (!title?.trim() || !body?.trim()) {
+      throw new InvalidToolArguments("Для добавления заметки нужны непустые title и body")
+    }
+    return { ok: true, notes: await addNote(title.trim(), body) }
+  }
+
+  const notes = await readNotes()
+  if (op === "list") return { ok: true, notes }
+
+  const needle = query?.trim().toLowerCase() ?? ""
+  return {
+    ok: true,
+    notes: notes.filter(note =>
+      note.title.toLowerCase().includes(needle) || note.body.toLowerCase().includes(needle)
+    )
+  }
+}
+
+export const tools: readonly Tool[] = [
+  {
+    name: "doc_stats",
+    description: "Подсчитать блоки, слова, символы и время чтения документа",
+    inputSchema: blocksInputSchema,
+    run: docStats
+  },
+  {
+    name: "get_template",
+    description: "Получить русскоязычный шаблон документа по имени",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string", enum: Object.keys(templates) } },
+      required: ["name"]
+    },
+    run: getTemplate
+  },
+  {
+    name: "check_structure",
+    description: "Найти пустые блоки, соседние заголовки, длинные абзацы и дубликаты",
+    inputSchema: blocksInputSchema,
+    run: checkStructure
+  },
+  {
+    name: "notes_store",
+    description: "Просмотреть, найти или добавить локальные учебные заметки",
+    inputSchema: {
+      type: "object",
+      properties: {
+        op: { type: "string", enum: ["list", "search", "add"] },
+        query: { type: "string" },
+        title: { type: "string" },
+        body: { type: "string" }
+      },
+      required: ["op"],
+      if: { properties: { op: { const: "add" } } },
+      then: {
+        required: ["title", "body"],
+        properties: { title: { pattern: "\\S" }, body: { pattern: "\\S" } }
+      }
+    },
+    run: notesStore
+  }
+]
