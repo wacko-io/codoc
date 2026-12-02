@@ -216,6 +216,56 @@ async function notesStore({ op, query, title, body }: Arguments) {
   }
 }
 
+async function wikiLookup({ query }: Arguments) {
+  if (typeof query !== "string" || !query.trim()) {
+    throw new InvalidToolArguments("query должен быть непустой строкой")
+  }
+
+  const trimmed = query.trim()
+  const url = `https://ru.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(trimmed)}`
+
+  try {
+    const response = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "CoDoc-MCP/1.0 (educational project)"
+      },
+      signal: AbortSignal.timeout(3000)
+    })
+
+    if (response.status === 404) {
+      return { ok: false, reason: "Статья не найдена в Википедии", query: trimmed }
+    }
+    if (!response.ok) {
+      return { ok: false, reason: `HTTP ${response.status} от Wikipedia API`, query: trimmed }
+    }
+
+    const payload: unknown = await response.json()
+    if (!isObject(payload) || typeof payload.title !== "string") {
+      return { ok: false, reason: "Некорректный ответ Wikipedia API", query: trimmed }
+    }
+
+    const extract = typeof payload.extract === "string" ? payload.extract : ""
+    const contentUrls = isObject(payload.content_urls) ? payload.content_urls : null
+    const desktop = contentUrls && isObject(contentUrls.desktop) ? contentUrls.desktop : null
+    const pageUrl =
+      desktop && typeof desktop.page === "string"
+        ? desktop.page
+        : `https://ru.wikipedia.org/wiki/${encodeURIComponent(payload.title)}`
+
+    return { ok: true, title: payload.title, extract, url: pageUrl }
+  } catch (failure) {
+    const isTimeout = failure instanceof Error && failure.name === "TimeoutError"
+    return {
+      ok: false,
+      reason: isTimeout
+        ? "Превышен таймаут запроса к Википедии (3 с)"
+        : "Не удалось обратиться к Википедии (оффлайн-режим)",
+      query: trimmed
+    }
+  }
+}
+
 export const tools: readonly Tool[] = [
   {
     name: "doc_stats",
@@ -258,5 +308,15 @@ export const tools: readonly Tool[] = [
       }
     },
     run: notesStore
+  },
+  {
+    name: "wiki_lookup",
+    description: "Получить краткую справку по термину из русской Википедии (с оффлайн-фолбэком)",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" } },
+      required: ["query"]
+    },
+    run: wikiLookup
   }
 ]

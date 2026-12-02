@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "smoke": "node dist/smoke.js"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
