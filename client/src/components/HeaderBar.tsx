@@ -5,6 +5,8 @@ interface HeaderBarProps {
   readonly version: number
   readonly connectionStatus: AppState["connectionStatus"]
   readonly users: readonly OnlineUser[]
+  readonly canExport: boolean
+  readonly onExportMarkdown: () => void
   readonly onChangeName: () => void
 }
 
@@ -19,6 +21,8 @@ export function HeaderBar({
   version,
   connectionStatus,
   users,
+  canExport,
+  onExportMarkdown,
   onChangeName
 }: HeaderBarProps) {
   return (
@@ -59,6 +63,16 @@ export function HeaderBar({
             )
           })}
         </div>
+
+        <button
+          type="button"
+          className="btn"
+          disabled={!canExport}
+          onClick={onExportMarkdown}
+          title="Скачать документ в формате Markdown"
+        >
+          Экспорт .md
+        </button>
 
         <button type="button" className="btn" onClick={onChangeName}>
           {username ? `Имя: ${username}` : "Войти"}

@@ -1,10 +1,13 @@
-import { useEffect, useReducer, useRef, useState } from "react"
+import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import type { FormEvent, SyntheticEvent } from "react"
 import { BlockEditor } from "./components/BlockEditor"
 import { ChatPanel } from "./components/ChatPanel"
 import { HeaderBar } from "./components/HeaderBar"
 import { IdiomBar } from "./components/IdiomBar"
+import { ToastStack } from "./components/ToastStack"
+import type { ToastItem, ToastTone } from "./components/ToastStack"
 import { USERNAME_STORAGE_KEY, appReducer, initialState } from "./store"
+import type { DocumentBlock } from "./types"
 import { createWsClient } from "./ws"
 
 function persistUsername(name: string): void {
@@ -15,12 +18,30 @@ function persistUsername(name: string): void {
   }
 }
 
+export function blocksToMarkdown(blocks: readonly DocumentBlock[]): string {
+  const sections = blocks.map(block =>
+    block.kind === "heading" ? `# ${block.text}` : block.text
+  )
+  return sections.length > 0 ? `${sections.join("\n\n")}\n` : ""
+}
+
 export function App() {
   const [state, dispatch] = useReducer(appReducer, initialState)
   const [isNameModalOpen, setIsNameModalOpen] = useState(!initialState.username)
   const [nameDraft, setNameDraft] = useState(initialState.username)
+  const [toasts, setToasts] = useState<readonly ToastItem[]>([])
+  const toastIdRef = useRef(1)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const wsRef = useRef<ReturnType<typeof createWsClient> | null>(null)
+
+  const pushToast = useCallback((tone: ToastTone, text: string) => {
+    const id = toastIdRef.current++
+    setToasts(prev => [...prev.slice(-3), { id, tone, text }])
+  }, [])
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts(prev => prev.filter(item => item.id !== id))
+  }, [])
 
   useEffect(() => {
     const client = createWsClient({
@@ -73,8 +94,48 @@ export function App() {
     setIsNameModalOpen(false)
   }
 
+  useEffect(() => {
+    if (!state.toast) return
+    pushToast("danger", state.toast)
+    dispatch({ type: "DISMISS_TOAST" })
+  }, [state.toast, pushToast])
+
+  useEffect(() => {
+    function handleGlobalKeyDown(event: KeyboardEvent) {
+      if (isNameModalOpen || (!event.ctrlKey && !event.metaKey) || event.altKey) {
+        return
+      }
+      const key = event.key.toLowerCase()
+      if (key === "k") {
+        event.preventDefault()
+        document.getElementById("codoc-idiom-input")?.focus()
+      } else if (key === "m") {
+        event.preventDefault()
+        document.getElementById("codoc-chat-input")?.focus()
+      }
+    }
+
+    window.addEventListener("keydown", handleGlobalKeyDown)
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown)
+  }, [isNameModalOpen])
+
   function handleSendIdiom(idiom: string) {
     wsRef.current?.sendIdiom(idiom)
+  }
+
+  function handleExportMarkdown() {
+    if (state.blocks.length === 0) return
+    const markdown = blocksToMarkdown(state.blocks)
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = "codoc-document.md"
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    pushToast("success", "Экспортировано в codoc-document.md")
   }
 
   return (
@@ -84,32 +145,27 @@ export function App() {
         version={state.version}
         connectionStatus={state.connectionStatus}
         users={state.users}
+        canExport={state.blocks.length > 0}
+        onExportMarkdown={handleExportMarkdown}
         onChangeName={handleOpenRename}
       />
-
-      {state.lastError && (
-        <div className="error-banner" role="alert">
-          <span>{state.lastError}</span>
-          <button
-            type="button"
-            className="btn btn--ghost"
-            onClick={() => dispatch({ type: "CLEAR_ERROR" })}
-          >
-            Скрыть
-          </button>
-        </div>
-      )}
 
       <main className="workspace-grid">
         <section className="editor-pane" aria-label="Редактор документа">
           <div className="pane-header">
             <h2 className="pane-title">Документ</h2>
-            <span className="pane-meta">блоков: {state.blocks.length}</span>
+            <span className="pane-meta">
+              блоков: {state.blocks.length} · Ctrl+K идиомы
+            </span>
           </div>
 
           <div className="pane-body scroll-area">
             <BlockEditor
               blocks={state.blocks}
+              version={state.version}
+              lastChange={state.lastChange}
+              username={state.username}
+              isConnecting={state.connectionStatus === "connecting"}
               disabled={state.connectionStatus !== "connected"}
               onSendIdiom={handleSendIdiom}
             />
@@ -126,7 +182,9 @@ export function App() {
         <aside className="chat-pane" aria-label="Чат и бот">
           <div className="pane-header">
             <h2 className="pane-title">Чат и @bot</h2>
-            <span className="pane-meta">сообщений: {state.messages.length}</span>
+            <span className="pane-meta">
+              сообщений: {state.messages.length} · Ctrl+M чат
+            </span>
           </div>
 
           <ChatPanel
@@ -138,6 +196,12 @@ export function App() {
           />
         </aside>
       </main>
+
+      <ToastStack
+        toasts={toasts}
+        suppressed={isNameModalOpen}
+        onDismiss={dismissToast}
+      />
 
       <dialog
         ref={dialogRef}

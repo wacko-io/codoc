@@ -11,10 +11,14 @@ import {
   idiomSplitBlock,
   idiomUndo
 } from "../idioms"
-import type { BlockKind, DocumentBlock } from "../types"
+import type { BlockKind, DocumentBlock, LastChange } from "../types"
 
 interface BlockEditorProps {
   readonly blocks: readonly DocumentBlock[]
+  readonly version: number
+  readonly lastChange: LastChange | null
+  readonly username: string
+  readonly isConnecting: boolean
   readonly disabled: boolean
   readonly onSendIdiom: (idiom: string) => void
 }
@@ -23,12 +27,22 @@ interface BlockRowProps {
   readonly block: DocumentBlock
   readonly total: number
   readonly disabled: boolean
+  readonly highlightRole: "bot" | "peer" | null
+  readonly highlightAuthor: string | null
   readonly onSendIdiom: (idiom: string) => void
 }
 
 const EDIT_DEBOUNCE_MS = 450
+const HIGHLIGHT_MS = 1500
 
-function BlockRow({ block, total, disabled, onSendIdiom }: BlockRowProps) {
+function BlockRow({
+  block,
+  total,
+  disabled,
+  highlightRole,
+  highlightAuthor,
+  onSendIdiom
+}: BlockRowProps) {
   const [draft, setDraft] = useState(block.text)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastSentRef = useRef<string | null>(null)
@@ -123,10 +137,16 @@ function BlockRow({ block, total, disabled, onSendIdiom }: BlockRowProps) {
 
   const isHeading = block.kind === "heading"
   const textareaId = `block-input-${block.id}`
+  const highlightClass =
+    highlightRole === "bot"
+      ? " block-card--changed-bot"
+      : highlightRole === "peer"
+        ? " block-card--changed-peer"
+        : ""
 
   return (
     <article
-      className={`block-card ${isHeading ? "block-card--heading" : "block-card--paragraph"}`}
+      className={`block-card ${isHeading ? "block-card--heading" : "block-card--paragraph"}${highlightClass}`}
     >
       <div className="block-meta">
         <span className="block-index">#{block.id}</span>
@@ -140,6 +160,14 @@ function BlockRow({ block, total, disabled, onSendIdiom }: BlockRowProps) {
         >
           {isHeading ? "H1" : "P"}
         </button>
+
+        {highlightAuthor && (
+          <span
+            className={`change-author-badge ${highlightRole === "bot" ? "change-author-badge--bot" : ""}`}
+          >
+            {highlightRole === "bot" ? `@${highlightAuthor}` : highlightAuthor}
+          </span>
+        )}
 
         <div className="block-actions">
           <button
@@ -199,20 +227,71 @@ function BlockRow({ block, total, disabled, onSendIdiom }: BlockRowProps) {
   )
 }
 
-export function BlockEditor({ blocks, disabled, onSendIdiom }: BlockEditorProps) {
+export function BlockEditor({
+  blocks,
+  version,
+  lastChange,
+  username,
+  isConnecting,
+  disabled,
+  onSendIdiom
+}: BlockEditorProps) {
+  const [activeChange, setActiveChange] = useState<LastChange | null>(null)
+
+  useEffect(() => {
+    if (!lastChange || lastChange.affected_indices.length === 0) return
+    setActiveChange(lastChange)
+    const timer = setTimeout(() => setActiveChange(null), HIGHLIGHT_MS)
+    return () => clearTimeout(timer)
+  }, [version, lastChange])
+
+  if (isConnecting && blocks.length === 0) {
+    return (
+      <div className="skeleton-list" aria-label="Загрузка документа" aria-busy="true">
+        <div className="skeleton-card">
+          <div className="skeleton-bar skeleton-bar--title" />
+          <div className="skeleton-bar skeleton-bar--short" />
+        </div>
+        <div className="skeleton-card">
+          <div className="skeleton-bar" />
+          <div className="skeleton-bar skeleton-bar--medium" />
+        </div>
+        <div className="skeleton-card">
+          <div className="skeleton-bar skeleton-bar--short" />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="block-editor">
       {blocks.length > 0 ? (
         <div className="block-list">
-          {blocks.map(block => (
-            <BlockRow
-              key={block.id}
-              block={block}
-              total={blocks.length}
-              disabled={disabled}
-              onSendIdiom={onSendIdiom}
-            />
-          ))}
+          {blocks.map(block => {
+            const isAffected = Boolean(activeChange?.affected_indices.includes(block.id))
+            const isBotAuthor = activeChange?.user === "bot"
+            const isOtherAuthor = Boolean(activeChange && activeChange.user !== username)
+            const highlightRole = !isAffected
+              ? null
+              : isBotAuthor
+                ? "bot"
+                : isOtherAuthor
+                  ? "peer"
+                  : null
+            const highlightAuthor = highlightRole && activeChange ? activeChange.user : null
+
+            return (
+              <BlockRow
+                key={block.id}
+                block={block}
+                total={blocks.length}
+                disabled={disabled}
+                highlightRole={highlightRole}
+                highlightAuthor={highlightAuthor}
+                onSendIdiom={onSendIdiom}
+              />
+            )
+          })}
         </div>
       ) : (
         <div className="empty-slot">
