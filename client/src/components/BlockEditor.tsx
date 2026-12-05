@@ -8,8 +8,7 @@ import {
   idiomInsertAfter,
   idiomMoveBlock,
   idiomSetKind,
-  idiomSplitBlock,
-  idiomUndo
+  idiomSplitBlock
 } from "../idioms"
 import type { BlockKind, DocumentBlock, LastChange } from "../types"
 
@@ -139,28 +138,32 @@ function BlockRow({
   const textareaId = `block-input-${block.id}`
   const highlightClass =
     highlightRole === "bot"
-      ? " block-card--changed-bot"
+      ? " block-row--changed-bot"
       : highlightRole === "peer"
-        ? " block-card--changed-peer"
+        ? " block-row--changed-peer"
         : ""
 
   return (
     <article
-      className={`block-card ${isHeading ? "block-card--heading" : "block-card--paragraph"}${highlightClass}`}
+      className={`block-row ${isHeading ? "block-row--heading" : "block-row--paragraph"}${highlightClass}`}
     >
-      <div className="block-meta">
-        <span className="block-index">#{block.id}</span>
+      <div className="block-gutter">
         <button
           type="button"
           className={`block-kind-btn ${isHeading ? "block-kind-btn--heading" : ""}`}
           onClick={handleToggleKind}
           disabled={disabled}
-          title={isHeading ? "Сделать абзацем" : "Сделать заголовком"}
+          title={`Блок #${block.id} · ${isHeading ? "Сделать абзацем" : "Сделать заголовком"}`}
           aria-label={`Блок ${block.id}: переключить тип`}
         >
           {isHeading ? "H1" : "P"}
         </button>
+        <span className="block-index" aria-hidden="true">
+          #{block.id}
+        </span>
+      </div>
 
+      <div className="block-content">
         {highlightAuthor && (
           <span
             className={`change-author-badge ${highlightRole === "bot" ? "change-author-badge--bot" : ""}`}
@@ -169,59 +172,59 @@ function BlockRow({
           </span>
         )}
 
-        <div className="block-actions">
-          <button
-            type="button"
-            className="block-action-btn"
-            onClick={() => onSendIdiom(idiomMoveBlock(block.id, block.id - 1))}
-            disabled={disabled || block.id <= 1}
-            title="Переместить выше"
-            aria-label={`Переместить блок ${block.id} выше`}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            className="block-action-btn"
-            onClick={() => onSendIdiom(idiomMoveBlock(block.id, block.id + 1))}
-            disabled={disabled || block.id >= total}
-            title="Переместить ниже"
-            aria-label={`Переместить блок ${block.id} ниже`}
-          >
-            ↓
-          </button>
-          <button
-            type="button"
-            className="block-action-btn block-action-btn--danger"
-            onClick={() => onSendIdiom(idiomDeleteBlock(block.id))}
+        <label htmlFor={textareaId} className="sr-only">
+          {isHeading ? `Заголовок #${block.id}` : `Абзац #${block.id}`}
+        </label>
+
+        <div
+          className={`growable-textarea ${isHeading ? "growable-textarea--heading" : "growable-textarea--paragraph"}`}
+          data-replicated-value={draft}
+        >
+          <textarea
+            id={textareaId}
+            className="block-textarea"
+            value={draft}
+            rows={1}
             disabled={disabled}
-            title="Удалить блок"
-            aria-label={`Удалить блок ${block.id}`}
-          >
-            ×
-          </button>
+            placeholder={isHeading ? "Введите заголовок..." : "Введите текст абзаца..."}
+            onBlur={handleBlur}
+            onChange={event => handleChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+          />
         </div>
       </div>
 
-      <label htmlFor={textareaId} className="sr-only">
-        {isHeading ? `Заголовок #${block.id}` : `Абзац #${block.id}`}
-      </label>
-
-      <div
-        className={`growable-textarea ${isHeading ? "growable-textarea--heading" : "growable-textarea--paragraph"}`}
-        data-replicated-value={draft}
-      >
-        <textarea
-          id={textareaId}
-          className="block-textarea"
-          value={draft}
-          rows={1}
+      <div className="block-actions">
+        <button
+          type="button"
+          className="block-action-btn"
+          onClick={() => onSendIdiom(idiomMoveBlock(block.id, block.id - 1))}
+          disabled={disabled || block.id <= 1}
+          title="Переместить выше"
+          aria-label={`Переместить блок ${block.id} выше`}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          className="block-action-btn"
+          onClick={() => onSendIdiom(idiomMoveBlock(block.id, block.id + 1))}
+          disabled={disabled || block.id >= total}
+          title="Переместить ниже"
+          aria-label={`Переместить блок ${block.id} ниже`}
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          className="block-action-btn block-action-btn--danger"
+          onClick={() => onSendIdiom(idiomDeleteBlock(block.id))}
           disabled={disabled}
-          placeholder={isHeading ? "Введите заголовок..." : "Введите текст абзаца..."}
-          onBlur={handleBlur}
-          onChange={event => handleChange(event.target.value)}
-          onKeyDown={handleKeyDown}
-        />
+          title="Удалить блок"
+          aria-label={`Удалить блок ${block.id}`}
+        >
+          ×
+        </button>
       </div>
     </article>
   )
@@ -266,7 +269,7 @@ export function BlockEditor({
   return (
     <div className="block-editor">
       {blocks.length > 0 ? (
-        <div className="block-list">
+        <div className="document-sheet">
           {blocks.map(block => {
             const isAffected = Boolean(activeChange?.affected_indices.includes(block.id))
             const isBotAuthor = activeChange?.user === "bot"
@@ -319,18 +322,12 @@ export function BlockEditor({
           >
             + Абзац
           </button>
-          <button
-            type="button"
-            className="btn btn--ghost"
-            disabled={disabled}
-            onClick={() => onSendIdiom(idiomUndo())}
-            title="Откатить последнее изменение в STM"
-          >
-            Отменить
-          </button>
         </div>
 
-        <span className="editor-hint">Enter — разбить · Shift+Enter — перенос</span>
+        <span className="editor-hint">
+          <kbd className="kbd">Enter</kbd> - разбить · <kbd className="kbd">Shift</kbd>+
+          <kbd className="kbd">Enter</kbd> - перенос
+        </span>
       </div>
     </div>
   )

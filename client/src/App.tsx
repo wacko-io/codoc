@@ -6,6 +6,7 @@ import { HeaderBar } from "./components/HeaderBar"
 import { IdiomBar } from "./components/IdiomBar"
 import { ToastStack } from "./components/ToastStack"
 import type { ToastItem, ToastTone } from "./components/ToastStack"
+import { idiomUndo } from "./idioms"
 import { USERNAME_STORAGE_KEY, appReducer, initialState } from "./store"
 import type { DocumentBlock } from "./types"
 import { createWsClient } from "./ws"
@@ -142,7 +143,6 @@ export function App() {
     <div className="app-shell">
       <HeaderBar
         username={state.username}
-        version={state.version}
         connectionStatus={state.connectionStatus}
         users={state.users}
         canExport={state.blocks.length > 0}
@@ -153,9 +153,24 @@ export function App() {
       <main className="workspace-grid">
         <section className="editor-pane" aria-label="Редактор документа">
           <div className="pane-header">
-            <h2 className="pane-title">Документ</h2>
+            <div className="pane-header-left">
+              <h2 className="pane-title">Документ</h2>
+              <button
+                type="button"
+                className="btn btn--icon-text"
+                disabled={state.connectionStatus !== "connected" || state.version <= 1}
+                onClick={() => handleSendIdiom(idiomUndo())}
+                title="Отменить последнее изменение (STM Undo)"
+                aria-label="Отменить последнее изменение"
+              >
+                <span aria-hidden="true">↶</span>
+                <span>Отменить</span>
+              </button>
+            </div>
             <span className="pane-meta">
-              блоков: {state.blocks.length} · Ctrl+K идиомы
+              блоков: {state.blocks.length} ·{" "}
+              <span title="Ревизия документа в STM">v{state.version}</span> ·{" "}
+              <kbd className="kbd">Ctrl+K</kbd> идиомы
             </span>
           </div>
 
@@ -183,7 +198,7 @@ export function App() {
           <div className="pane-header">
             <h2 className="pane-title">Чат и @bot</h2>
             <span className="pane-meta">
-              сообщений: {state.messages.length} · Ctrl+M чат
+              сообщений: {state.messages.length} · <kbd className="kbd">Ctrl+M</kbd> чат
             </span>
           </div>
 
@@ -211,7 +226,7 @@ export function App() {
       >
         <form className="dialog-body" onSubmit={handleNameSubmit}>
           <h1 id="user-dialog-title" className="dialog-title">
-            {state.username ? "Сменить имя" : "Вход в CoDoc"}
+            {state.username ? "Сменить имя" : "Вход в codoc"}
           </h1>
           <p className="dialog-subtitle">
             Имя отобразится у всех участников документа и в чате.

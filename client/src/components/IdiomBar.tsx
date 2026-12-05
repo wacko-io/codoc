@@ -90,20 +90,22 @@ export function IdiomBar({ disabled, onSendIdiom }: IdiomBarProps) {
         <label htmlFor="codoc-idiom-input" className="sr-only">
           Команда-идиома на естественном языке
         </label>
-        <span className="idiom-prompt" aria-hidden="true">
-          &gt;
-        </span>
-        <input
-          ref={inputRef}
-          id="codoc-idiom-input"
-          type="text"
-          className="idiom-input"
-          value={command}
-          disabled={disabled}
-          placeholder='Введите идиому, например: добавить заголовок "Итоги"'
-          onChange={event => setCommand(event.target.value)}
-          onKeyDown={handleKeyDown}
-        />
+        <div className="idiom-input-box">
+          <span className="idiom-prompt" aria-hidden="true">
+            &gt;
+          </span>
+          <input
+            ref={inputRef}
+            id="codoc-idiom-input"
+            type="text"
+            className="idiom-input"
+            value={command}
+            disabled={disabled}
+            placeholder='Введите идиому, например: добавить заголовок "Итоги"'
+            onChange={event => setCommand(event.target.value)}
+            onKeyDown={handleKeyDown}
+          />
+        </div>
         <button
           type="submit"
           className="btn"

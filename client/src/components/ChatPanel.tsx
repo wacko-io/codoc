@@ -160,7 +160,7 @@ export function ChatPanel({
             onClick={handleInsertBotTag}
             title="Подставить @bot в начало сообщения"
           >
-            @bot
+            + @bot
           </button>
 
           <textarea
