@@ -3,6 +3,29 @@
 :- use_module(library(http/http_json)).
 :- use_module(library(http/json)).
 
+load_env :-
+    source_file(llm:load_env, Source),
+    file_directory_name(Source, Dir),
+    directory_file_path(Dir, '.env', File),
+    ( exists_file(File) ->
+        read_file_to_string(File, Contents, []),
+        split_string(Contents, "\n", " \r\t", Lines),
+        maplist(load_setting, Lines)
+    ; true
+    ).
+
+load_setting(Line) :-
+    ( sub_string(Line, Before, 1, After, "="),
+      sub_string(Line, 0, Before, _, KeyText),
+      normalize_space(atom(Key), KeyText),
+      memberchk(Key, ['LLM_MODE','LLM_BASE_URL','LLM_MODEL','LLM_API_KEY']),
+      \+ getenv(Key, _) ->
+        sub_string(Line, _, After, 0, Value), setenv(Key, Value)
+    ; true
+    ).
+
+:- initialization(load_env).
+
 setting(Key, Default, Value) :-
     ( getenv(Key, Env), Env \== '' -> Value = Env ; Value = Default ).
 
@@ -59,17 +82,44 @@ live(Query, Pairs, Tools, History, Decision) :-
     atom_concat(Base, '/chat/completions', URL),
     atom_concat('Bearer ', Key, Auth),
     atom_json_dict(ToolList, Tools, []),
-    format(string(System), 'Помогай редактировать документ. Для call_tool выбери доступный инструмент, arguments_json — JSON-объект в строке. Учитывай результаты, максимум три вызова. Для respond ответь по-русски. Для правки верни modify_document=true и весь целевой документ, иначе false и пустой список. Инструменты: ~w', [ToolList]),
+    format(string(Rules), 'Помогай редактировать документ. Для call_tool выбери доступный инструмент, arguments_json — JSON-объект в строке. Учитывай результаты, максимум три вызова. Для respond ответь по-русски. Для правки верни modify_document=true и весь целевой документ, иначе false и пустой список. Инструменты: ~w', [ToolList]),
+    Examples = ['Для статистики вызови doc_stats. Если результат уже есть, ответь по нему. Добавление блоков и явно заданную перестройку выполняй сразу через respond, без инструментов. get_template нужен только для запроса шаблона.',
+                '{"action":"call_tool","tool":"doc_stats","arguments_json":"{}","reply":"Считаю статистику.","modify_document":false,"target_blocks":[]}',
+                'Если документ содержит заголовок «План» и просят добавить абзац «Начало», сохрани заголовок:',
+                '{"action":"respond","tool":"","arguments_json":"{}","reply":"Добавляю абзац.","modify_document":true,"target_blocks":[{"kind":"heading","text":"План"},{"kind":"paragraph","text":"Начало"}]}'],
+    atomics_to_string([Rules|Examples], "\n", System),
     maplist(pair_json, Pairs, Blocks),
     atom_json_dict(Context, _{query:Query, blocks:Blocks, tool_results:History}, []),
     Messages = [_{role:system, content:System}, _{role:user, content:Context}],
     response_format(Format),
     Body = _{model:Model, messages:Messages, temperature:0.2, response_format:Format},
+    ask(URL, Auth, Body, First),
+    ( checked_decision(Query, Pairs, First, Valid) -> Decision = Valid
+    ; Hint = "Исправь ответ. Заполни reply, передай arguments_json как строку с JSON-объектом. Сохрани исходные блоки, кроме явно запрошенных изменений.",
+      append(Messages, [_{role:assistant, content:First}, _{role:user, content:Hint}], RetryMessages),
+      ask(URL, Auth, Body.put(messages, RetryMessages), Second),
+      ( checked_decision(Query, Pairs, Second, Valid) -> Decision = Valid
+      ; Decision = respond("Модель не смогла подготовить корректный ответ.", none)
+      )
+    ).
+
+ask(URL, Auth, Body, Content) :-
     http_post(URL, json(Body), Response,
               [timeout(60), json_object(dict), request_header('Authorization'=Auth)]),
     Response.choices = [Choice|_],
-    atom_json_dict(Choice.message.content, Answer, []),
-    decision(Answer, Decision).
+    Content = Choice.message.content.
+
+checked_decision(Query, Pairs, Content, Decision) :-
+    catch((atom_json_dict(Content, Answer, []),
+           string(Answer.reply), normalize_space(string(Reply), Answer.reply), Reply \== "",
+           decision(Answer, Decision)), error(_, _), fail),
+    ( Decision = respond(_, Target), is_list(Target) ->
+        length(Pairs, Old), length(Target, New),
+        ( 2 * New >= Old -> true
+        ; re_match("(*UCP)(?i)\\b(удали|очисти|замени|шаблон|перепиши)\\b", Query)
+        )
+    ; true
+    ).
 
 decision(Answer, Decision) :-
     ( Answer.action == "call_tool" ->
