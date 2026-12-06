@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { KeyboardEvent } from "react"
 import {
   idiomAddHeading,
@@ -7,6 +7,7 @@ import {
   idiomEditBlock,
   idiomInsertAfter,
   idiomMoveBlock,
+  idiomSay,
   idiomSetKind,
   idiomSplitBlock
 } from "../idioms"
@@ -28,11 +29,16 @@ interface BlockRowProps {
   readonly disabled: boolean
   readonly highlightRole: "bot" | "peer" | null
   readonly highlightAuthor: string | null
+  readonly lastChange: LastChange | null
+  readonly username: string
+  readonly structurePending: boolean
   readonly onSendIdiom: (idiom: string) => void
+  readonly onStructure: (idiom: string) => void
 }
 
 const EDIT_DEBOUNCE_MS = 450
 const HIGHLIGHT_MS = 1500
+const STRUCTURE_TIMEOUT_MS = 2000
 
 function BlockRow({
   block,
@@ -40,19 +46,36 @@ function BlockRow({
   disabled,
   highlightRole,
   highlightAuthor,
-  onSendIdiom
+  lastChange,
+  username,
+  structurePending,
+  onSendIdiom,
+  onStructure
 }: BlockRowProps) {
   const [draft, setDraft] = useState(block.text)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const lastSentRef = useRef<string | null>(null)
+  const serverTextRef = useRef(block.text)
+  const pendingEditsRef = useRef<string[]>([])
 
-  useEffect(() => {
-    if (lastSentRef.current === block.text) {
-      lastSentRef.current = null
+  useLayoutEffect(() => {
+    const textChanged = serverTextRef.current !== block.text
+    serverTextRef.current = block.text
+    const pending = pendingEditsRef.current
+    const acknowledged = pending.indexOf(block.text)
+    const ownEdit = lastChange?.user === username &&
+      lastChange.idiom === idiomEditBlock(block.id, block.text)
+    const touchesRow = lastChange?.affected_indices.includes(block.id)
+
+    if (!disabled && acknowledged >= 0 && (ownEdit || (textChanged && !touchesRow))) {
+      pending.splice(0, acknowledged + 1)
       return
     }
-    setDraft(block.text)
-  }, [block.text])
+    if (textChanged || disabled) {
+      clearPendingTimer()
+      pendingEditsRef.current = []
+      if (textChanged) setDraft(block.text)
+    }
+  }, [block.id, block.text, disabled, lastChange, username])
 
   useEffect(() => {
     return () => {
@@ -71,8 +94,9 @@ function BlockRow({
 
   function commitDraft(nextText: string) {
     clearPendingTimer()
-    if (nextText === block.text) return
-    lastSentRef.current = nextText
+    const pending = pendingEditsRef.current
+    if (disabled || nextText === (pending.at(-1) ?? serverTextRef.current)) return
+    pending.push(nextText)
     onSendIdiom(idiomEditBlock(block.id, nextText))
   }
 
@@ -90,41 +114,31 @@ function BlockRow({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+
+    if (event.ctrlKey || event.metaKey) {
       event.preventDefault()
       commitDraft(draft)
       return
     }
 
     if (
-      event.key === "Enter" &&
       !event.shiftKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
       !event.altKey
     ) {
       event.preventDefault()
 
-      // IME-safe check (covers both standard isComposing and Safari keyCode 229)
-      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-        return
-      }
-
-      clearPendingTimer()
+      if (structurePending) return
       const pos = event.currentTarget.selectionStart
 
-      // Flush unsent text first so server splits the latest text in strict FIFO order
-      if (draft !== block.text) {
-        lastSentRef.current = draft
-        onSendIdiom(idiomEditBlock(block.id, draft))
-      }
+      commitDraft(draft)
 
       if (pos >= 1 && pos < draft.length) {
-        onSendIdiom(idiomSplitBlock(block.id, pos))
+        onStructure(idiomSplitBlock(block.id, pos))
       } else if (pos === 0 && draft.length > 0) {
-        onSendIdiom(idiomInsertAfter(block.id - 1, "paragraph", ""))
+        onStructure(idiomInsertAfter(block.id - 1, "paragraph", ""))
       } else {
-        onSendIdiom(idiomInsertAfter(block.id, "paragraph", ""))
+        onStructure(idiomInsertAfter(block.id, "paragraph", ""))
       }
     }
   }
@@ -152,7 +166,7 @@ function BlockRow({
           type="button"
           className={`block-kind-btn ${isHeading ? "block-kind-btn--heading" : ""}`}
           onClick={handleToggleKind}
-          disabled={disabled}
+          disabled={disabled || structurePending}
           title={`Блок #${block.id} · ${isHeading ? "Сделать абзацем" : "Сделать заголовком"}`}
           aria-label={`Блок ${block.id}: переключить тип`}
         >
@@ -198,8 +212,8 @@ function BlockRow({
         <button
           type="button"
           className="block-action-btn"
-          onClick={() => onSendIdiom(idiomMoveBlock(block.id, block.id - 1))}
-          disabled={disabled || block.id <= 1}
+          onClick={() => onStructure(idiomMoveBlock(block.id, block.id - 1))}
+          disabled={disabled || structurePending || block.id <= 1}
           title="Переместить выше"
           aria-label={`Переместить блок ${block.id} выше`}
         >
@@ -208,8 +222,8 @@ function BlockRow({
         <button
           type="button"
           className="block-action-btn"
-          onClick={() => onSendIdiom(idiomMoveBlock(block.id, block.id + 1))}
-          disabled={disabled || block.id >= total}
+          onClick={() => onStructure(idiomMoveBlock(block.id, block.id + 1))}
+          disabled={disabled || structurePending || block.id >= total}
           title="Переместить ниже"
           aria-label={`Переместить блок ${block.id} ниже`}
         >
@@ -218,8 +232,8 @@ function BlockRow({
         <button
           type="button"
           className="block-action-btn block-action-btn--danger"
-          onClick={() => onSendIdiom(idiomDeleteBlock(block.id))}
-          disabled={disabled}
+          onClick={() => onStructure(idiomDeleteBlock(block.id))}
+          disabled={disabled || structurePending}
           title="Удалить блок"
           aria-label={`Удалить блок ${block.id}`}
         >
@@ -240,9 +254,49 @@ export function BlockEditor({
   onSendIdiom
 }: BlockEditorProps) {
   const [activeChange, setActiveChange] = useState<LastChange | null>(null)
+  const [structurePending, setStructurePending] = useState(false)
+  const pendingStructureRef = useRef<{
+    idiom: string
+    version: number
+    timer: ReturnType<typeof setTimeout>
+  } | null>(null)
+
+  function clearPendingStructure() {
+    const pending = pendingStructureRef.current
+    if (!pending) return
+    clearTimeout(pending.timer)
+    pendingStructureRef.current = null
+    setStructurePending(false)
+  }
+
+  function sendStructure(idiom: string) {
+    if (disabled || pendingStructureRef.current) return
+    const timer = setTimeout(clearPendingStructure, STRUCTURE_TIMEOUT_MS)
+    pendingStructureRef.current = { idiom, version, timer }
+    setStructurePending(true)
+    onSendIdiom(idiom)
+  }
+
+  useLayoutEffect(() => {
+    const pending = pendingStructureRef.current
+    if (disabled || (pending && version !== pending.version &&
+        lastChange?.user === username && lastChange.idiom === pending.idiom)) {
+      clearPendingStructure()
+    }
+  }, [disabled, lastChange, username, version])
 
   useEffect(() => {
-    if (!lastChange || lastChange.affected_indices.length === 0) return
+    return () => {
+      const pending = pendingStructureRef.current
+      if (pending) clearTimeout(pending.timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!lastChange || lastChange.affected_indices.length === 0) {
+      setActiveChange(null)
+      return
+    }
     setActiveChange(lastChange)
     const timer = setTimeout(() => setActiveChange(null), HIGHLIGHT_MS)
     return () => clearTimeout(timer)
@@ -291,7 +345,11 @@ export function BlockEditor({
                 disabled={disabled}
                 highlightRole={highlightRole}
                 highlightAuthor={highlightAuthor}
+                lastChange={lastChange}
+                username={username}
+                structurePending={structurePending}
                 onSendIdiom={onSendIdiom}
+                onStructure={sendStructure}
               />
             )
           })}
@@ -299,8 +357,18 @@ export function BlockEditor({
       ) : (
         <div className="empty-slot">
           <p className="empty-slot-text">
-            Документ пуст. Добавьте первый заголовок или абзац.
+            Документ пуст. Начните с заголовка или попросите бота создать шаблон.
           </p>
+          <div className="editor-toolbar-group">
+            <button type="button" className="btn" disabled={disabled || structurePending}
+              onClick={() => sendStructure(idiomAddHeading(""))}>
+              Создать заголовок
+            </button>
+            <button type="button" className="btn" disabled={disabled}
+              onClick={() => onSendIdiom(idiomSay("@bot создай шаблон отчёта"))}>
+              Попросить @bot
+            </button>
+          </div>
         </div>
       )}
 
@@ -309,16 +377,16 @@ export function BlockEditor({
           <button
             type="button"
             className="btn"
-            disabled={disabled}
-            onClick={() => onSendIdiom(idiomAddHeading(""))}
+            disabled={disabled || structurePending}
+            onClick={() => sendStructure(idiomAddHeading(""))}
           >
             + Заголовок
           </button>
           <button
             type="button"
             className="btn"
-            disabled={disabled}
-            onClick={() => onSendIdiom(idiomAddParagraph(""))}
+            disabled={disabled || structurePending}
+            onClick={() => sendStructure(idiomAddParagraph(""))}
           >
             + Абзац
           </button>

@@ -1,4 +1,4 @@
-import type { AppState, ServerEvent } from "./types"
+import type { AppState, LastChange, ServerEvent } from "./types"
 
 export const USERNAME_STORAGE_KEY = "codoc.username"
 
@@ -30,6 +30,13 @@ export type AppAction =
   | { type: "CLEAR_ERROR" }
   | { type: "DISMISS_TOAST" }
 
+function sameChange(previous: LastChange | null, incoming: LastChange | null): boolean {
+  if (!previous || !incoming) return previous === incoming
+  return previous.user === incoming.user && previous.idiom === incoming.idiom &&
+    previous.affected_indices.length === incoming.affected_indices.length &&
+    previous.affected_indices.every((id, index) => id === incoming.affected_indices[index])
+}
+
 function applyServerEvent(state: AppState, event: ServerEvent): AppState {
   switch (event.type) {
     case "state_sync":
@@ -39,7 +46,9 @@ function applyServerEvent(state: AppState, event: ServerEvent): AppState {
         blocks: event.blocks,
         users: event.users,
         messages: event.messages,
-        lastChange: event.last_change
+        lastChange: state.version === event.version && sameChange(state.lastChange, event.last_change)
+          ? state.lastChange
+          : event.last_change
       }
     case "chat_event":
       return { ...state, messages: [...state.messages, event.message] }
