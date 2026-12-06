@@ -62,7 +62,7 @@ async function main() {
         name: "doc_stats",
         arguments: {
           blocks: [
-            { kind: "heading", text: "Введение в CoDoc" },
+            { kind: "heading", text: "Введение в codoc" },
             { kind: "paragraph", text: "Совместный редактор документов на Clojure STM." }
           ]
         }

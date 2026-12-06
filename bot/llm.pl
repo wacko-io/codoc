@@ -82,7 +82,7 @@ live(Query, Pairs, Tools, History, Decision) :-
     atom_concat(Base, '/chat/completions', URL),
     atom_concat('Bearer ', Key, Auth),
     atom_json_dict(ToolList, Tools, []),
-    format(string(Rules), 'Помогай редактировать документ. Для call_tool выбери доступный инструмент, arguments_json — JSON-объект в строке. Учитывай результаты, максимум три вызова. Для respond ответь по-русски. Для правки верни modify_document=true и весь целевой документ, иначе false и пустой список. Инструменты: ~w', [ToolList]),
+    format(string(Rules), 'Помогай редактировать документ. Для call_tool выбери доступный инструмент, arguments_json - JSON-объект в строке. Учитывай результаты, максимум три вызова. Для respond ответь по-русски. Для правки верни modify_document=true и весь целевой документ, иначе false и пустой список. Инструменты: ~w', [ToolList]),
     Examples = ['Для статистики вызови doc_stats. Если результат уже есть, ответь по нему. Добавление блоков и явно заданную перестройку выполняй сразу через respond, без инструментов. get_template нужен только для запроса шаблона.',
                 '{"action":"call_tool","tool":"doc_stats","arguments_json":"{}","reply":"Считаю статистику.","modify_document":false,"target_blocks":[]}',
                 'Если документ содержит заголовок «План» и просят добавить абзац «Начало», сохрани заголовок:',

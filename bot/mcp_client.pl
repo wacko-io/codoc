@@ -23,7 +23,7 @@ initialize(Handle) :-
     Handle = mcp(In, Out, _),
     set_stream(In, encoding(utf8)),
     set_stream(Out, encoding(utf8)),
-    set_stream(Out, timeout(60)),
+    ( current_prolog_flag(windows, true) -> true ; set_stream(Out, timeout(60)) ),
     Params = _{protocolVersion:"2024-11-05", capabilities:_{},
                clientInfo:_{name:"codoc-bot", version:"1.0.0"}},
     request(Handle, initialize, Params, Result),

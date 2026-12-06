@@ -41,7 +41,7 @@ bot_session(Session) :-
     % После перезапуска сервера идентификаторы сообщений могут повториться.
     kb_reset,
     send_json(WS, _{type:"join", user:"bot", role:"bot"}),
-    writeln('Бот подключился к CoDoc как bot'),
+    writeln('Бот подключился к codoc как bot'),
     flush_output,
     listen_loop(Session).
 
@@ -80,7 +80,7 @@ handle_event(Event, Session) :-
         ;   true
         )
     ;   _{type:"error", message:Message} :< Event, string(Message)
-    ->  format(user_error, 'Сервер CoDoc: ~s~n', [Message])
+    ->  format(user_error, 'Сервер codoc: ~s~n', [Message])
     ;   true
     ).
 
@@ -107,7 +107,7 @@ send_idiom(WS, Term) :-
 send_bot_status(WS, Status, Detail) :-
     send_json(WS, _{type:"bot_status", status:Status, detail:Detail}).
 
-% CoDoc распознаёт JSON по открывающей фигурной скобке в начале кадра.
+% codoc распознаёт JSON по открывающей фигурной скобке в начале кадра.
 send_json(WS, Message) :-
     atom_json_dict(Json, Message, [width(0)]),
     ws_send(WS, string(Json)).

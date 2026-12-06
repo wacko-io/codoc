@@ -51,7 +51,7 @@ pids+=("$!")
 echo "UI http://localhost:5173 | WS ws://localhost:8080/ws | LLM $mode"
 while true; do
     for pid in "${pids[@]}"; do
-        kill -0 "$pid" 2>/dev/null || { echo "CoDoc process exited: $pid" >&2; exit 1; }
+        kill -0 "$pid" 2>/dev/null || { echo "codoc process exited: $pid" >&2; exit 1; }
     done
     sleep 1
 done

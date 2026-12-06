@@ -94,6 +94,7 @@ button {
   display: flex;
   flex-direction: column;
   height: 100%;
+  overflow-x: hidden;
   background: var(--bg-canvas);
 }
 
@@ -419,7 +420,11 @@ button {
 }
 
 .empty-slot {
-  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 18px;
   border-radius: var(--radius-md);
   border: 1px dashed var(--border);
   background: var(--bg-card);
@@ -1294,6 +1299,21 @@ dialog.user-dialog::backdrop {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 4px;
+}
+
+@media (max-width: 1320px) {
+  .workspace-grid {
+    grid-template-columns: minmax(0, 62fr) minmax(320px, 38fr);
+  }
+
+  .header-bar {
+    padding: 10px 16px;
+    gap: 12px;
+  }
+
+  .pane-body {
+    padding: 18px 16px 22px;
+  }
 }
 
 @media (max-width: 860px) {

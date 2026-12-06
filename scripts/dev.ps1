@@ -22,12 +22,12 @@ try {
     }
     $env:LLM_MODE = $LlmMode
     $children += Start-Process cmd.exe -ArgumentList '/d /c lein run' -WorkingDirectory "$root/server" -PassThru
-    $children += Start-Process cmd.exe -ArgumentList '/d /c npm.cmd run dev -- --strictPort' -WorkingDirectory "$root/client" -PassThru
+    $children += Start-Process cmd.exe -ArgumentList '/d /c npm.cmd run dev -- --host 0.0.0.0 --strictPort' -WorkingDirectory "$root/client" -PassThru
     $children += Start-Process swipl -ArgumentList '-q -s main.pl -g run_bot -t halt' -WorkingDirectory "$root/bot" -PassThru
     Write-Host "UI http://localhost:5173 | WS ws://localhost:8080/ws | LLM $LlmMode"
     while ($true) {
         foreach ($child in $children) {
-            if ($child.HasExited) { throw "CoDoc process exited: $($child.Id)" }
+            if ($child.HasExited) { throw "codoc process exited: $($child.Id)" }
         }
         Start-Sleep -Seconds 1
     }

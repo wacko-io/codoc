@@ -228,7 +228,7 @@ async function wikiLookup({ query }: Arguments) {
     const response = await fetch(url, {
       headers: {
         Accept: "application/json",
-        "User-Agent": "CoDoc-MCP/1.0 (educational project)"
+        "User-Agent": "codoc-mcp/1.0 (educational project)"
       },
       signal: AbortSignal.timeout(3000)
     })

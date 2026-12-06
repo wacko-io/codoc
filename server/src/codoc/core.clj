@@ -124,4 +124,4 @@
                         (Thread. (fn []
                                    (when-let [stopped (http/server-stop! server)]
                                      (deref stopped 2000 nil)))))
-      (println (str "CoDoc слушает ws://localhost:" (http/server-port server) "/ws")))))
+      (println (str "codoc слушает ws://localhost:" (http/server-port server) "/ws")))))
