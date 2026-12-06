@@ -1,7 +1,10 @@
 (ns codoc.core-test
-  (:require [clojure.test :refer [are deftest is]]
+  (:require [clojure.data.json :as json]
+            [clojure.test :refer [are deftest is]]
+            [codoc.core :as core]
             [codoc.idioms :refer [parse-idiom]]
-            [codoc.state :as state]))
+            [codoc.state :as state]
+            [org.httpkit.server :as http]))
 
 (deftest parse-commands
   (are [command expected] (= expected (parse-idiom command))
@@ -47,7 +50,8 @@
   (let [store (state/create-store)
         {:keys [blocks version]} (state/snapshot store)]
     (state/apply-doc-op! store state/delete-block 1)
-    (is (= {:blocks blocks :version (+ version 2)} (state/undo-doc! store)))
+    (is (= {:blocks blocks :version (+ version 2) :affected-indices [1 2]}
+           (state/undo-doc! store)))
     (is (:error (state/undo-doc! store)))))
 
 (deftest concurrent-additions
@@ -68,3 +72,78 @@
       (is (= (+ (:version initial) 20) version))
       (is (= (set texts) (set (map :text (drop initial-count blocks)))))
       (is (apply distinct? (map :id blocks))))))
+
+(deftest affected-indices
+  (let [store (state/create-store)]
+    (is (nil? (:last-change (state/snapshot store))))
+    (doseq [[op args indices] [[state/add-block ["heading" "АБ"] [3]]
+                               [state/insert-after [0 "paragraph" "В"] [1]]
+                               [state/update-block [4 "АБВГ"] [4]]
+                               [state/set-kind [4 "paragraph"] [4]]
+                               [state/split-block [4 2] [4 5]]
+                               [state/move-block [5 2] [2]]
+                               [state/delete-block [2] [2]]
+                               [state/delete-block [4] []]]]
+      (is (= indices (:affected-indices (apply state/apply-doc-op! store op args))))
+      (is (= indices (get-in (state/snapshot store) [:last-change :affected-indices]))))
+    (is (= [4] (:affected-indices (state/undo-doc! store))))))
+
+(deftest chat-history-keeps-last-100
+  (let [store (state/create-store)]
+    (doseq [id (range 1 124)]
+      (is (= id (:id (state/add-chat-message! store "Автор" "human" (str id))))))
+    (let [{:keys [messages version]} (state/snapshot store)]
+      (is (vector? messages))
+      (is (= (vec (range 24 124)) (mapv :id messages)))
+      (is (= 1 version)))))
+
+(deftest websocket-change-and-errors
+  (let [store (state/create-store)
+        received (ref [])]
+    (state/register-client! store :human)
+    (with-redefs [http/open? (constantly true)
+                  http/send! (fn [_ encoded]
+                               (dosync (alter received conj (json/read-str encoded :key-fn keyword)))
+                               true)]
+      (doseq [command ["  " "сказать \" \"" "изменить блок 9 на \"Текст\""
+                       "разбить блок 1 на позиции 0" "разбить блок 1 на позиции 99"]]
+        (#'core/receive! store :human command))
+      (is (= ["Введите текст команды"
+              "Сообщение чата не может быть пустым"
+              "Блок #9 не существует"
+              "Для разбиения блока #1 укажите позицию от 1 до 13"
+              "Для разбиения блока #1 укажите позицию от 1 до 13"]
+             (mapv :message @received)))
+      (is (= 1 (:version (state/snapshot store))))
+      (is (nil? (:last-change (state/snapshot store))))
+      (#'core/receive! store :human "вставить абзац после 0 \"\"")
+      (is (= "" (get-in (peek @received) [:blocks 0 :text])))
+      (#'core/receive! store :human "удалить блок 1")
+      (is (= {:user "Гость-1" :idiom "удалить блок 1" :affected_indices [1]}
+             (:last_change (peek @received))))
+      (#'core/receive! store :human "показать документ")
+      (is (= (peek @received) (nth @received (- (count @received) 2)))))))
+
+(deftest broadcast-removes-failed-channels
+  (let [store (state/create-store)
+        seen (ref [])
+        attempts (ref [])
+        closed (ref [])]
+    (doseq [channel [:closed :refused :broken :healthy]]
+      (state/register-client! store channel))
+    (with-redefs [http/open? #(not= :closed %)
+                  http/close (fn [channel] (dosync (alter closed conj channel)))
+                  http/send! (fn [channel encoded]
+                               (dosync (alter attempts conj channel))
+                               (case channel
+                                 :broken (throw (java.io.IOException. "socket closed"))
+                                 :refused false
+                                 :healthy (do (dosync (alter seen conj
+                                                             (json/read-str encoded :key-fn keyword)))
+                                              true)))]
+      (#'core/receive! store :healthy "сказать \"Привет\""))
+    (is (= #{:refused :broken :healthy} (set @attempts)))
+    (is (= #{:closed :refused :broken} (set @closed)))
+    (is (= [:healthy] (vec (keys @(:clients store)))))
+    (is (= ["chat_event" "state_sync"] (mapv :type @seen)))
+    (is (= [{:name "Гость-4" :role "human"}] (:users (peek @seen))))))
