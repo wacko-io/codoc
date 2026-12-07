@@ -1,8 +1,10 @@
+% клиент локальной llm (lm studio json_schema) и встроенный mock-режим для разработки
 :- module(llm, [llm_decide/5]).
 :- use_module(library(http/http_client)).
 :- use_module(library(http/http_json)).
 :- use_module(library(http/json)).
 
+% подгружает переменные из bot/.env при старте модуля (если ещё не заданы в окружении)
 load_env :-
     source_file(llm:load_env, Source),
     file_directory_name(Source, Dir),
@@ -26,9 +28,11 @@ load_setting(Line) :-
 
 :- initialization(load_env).
 
+% читает настройку из env с подстановкой значения по умолчанию
 setting(Key, Default, Value) :-
     ( getenv(Key, Env), Env \== '' -> Value = Env ; Value = Default ).
 
+% главная точка входа: выбирает mock или live по LLM_MODE и возвращает call_tool/2 или respond/2
 llm_decide(Query, Blocks, Tools, History, Decision) :-
     setting('LLM_MODE', mock, Mode),
     maplist(document_pair, Blocks, Pairs),
@@ -46,6 +50,7 @@ document_pair(Dict, Kind-Text) :-
 history_entry(tool_result(Name, Result), _{tool:Name, result:Result}).
 history_entry(Dict, Dict) :- is_dict(Dict).
 
+% детерминированный mock-режим для разработки и автотестов без lm studio
 mock(Query, Pairs, History, Decision) :-
     string_lower(Query, Lower),
     ( sub_string(Lower, _, _, _, "статистик") -> Tool = doc_stats
@@ -63,6 +68,7 @@ mock(Query, Pairs, History, Decision) :-
     ; Decision = call_tool(Tool, _{})
     ).
 
+% преобразует результат mcp-тула в готовый ответ для mock-режима
 mock_result(doc_stats, Result, respond(Reply, none)) :-
     format(string(Reply), 'Блоков: ~w, слов: ~w.', [Result.totalBlocks, Result.words]).
 mock_result(check_structure, Result, respond(Reply, none)) :-
@@ -75,6 +81,7 @@ mock_result(get_template, Result, respond("Применяю шаблон отч�
 
 pair_json(Kind-Text, _{kind:Kind, text:Text}).
 
+% живой запрос к lm studio: строго response_format.type = json_schema (на json_object возвращает 400)
 live(Query, Pairs, Tools, History, Decision) :-
     setting('LLM_BASE_URL', 'http://localhost:1234/v1', Base),
     setting('LLM_MODEL', 'qwen2.5-coder-14b', Model),
@@ -103,12 +110,14 @@ live(Query, Pairs, Tools, History, Decision) :-
       )
     ).
 
+% http post к локальной модели с таймаутом 60 с на холодный старт
 ask(URL, Auth, Body, Content) :-
     http_post(URL, json(Body), Response,
               [timeout(60), json_object(dict), request_header('Authorization'=Auth)]),
     Response.choices = [Choice|_],
     Content = Choice.message.content.
 
+% страховка от частичного ответа модели: не даём потерять больше половины блоков без явной просьбы
 checked_decision(Query, Pairs, Content, Decision) :-
     catch((atom_json_dict(Content, Answer, []),
            string(Answer.reply), normalize_space(string(Reply), Answer.reply), Reply \== "",
@@ -121,6 +130,7 @@ checked_decision(Query, Pairs, Content, Decision) :-
     ; true
     ).
 
+% разбор json-ответа модели в терм call_tool/2 или respond/2
 decision(Answer, Decision) :-
     ( Answer.action == "call_tool" ->
         atom_string(Name, Answer.tool),

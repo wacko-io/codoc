@@ -1,3 +1,4 @@
+// иммутабельные типы документа, чата, событий сервера и состояния приложения
 export type BlockKind = "heading" | "paragraph"
 type Role = "human" | "bot"
 

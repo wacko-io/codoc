@@ -1,3 +1,4 @@
+// блочный редактор документа: заголовки, абзацы, разбиение по enter, подсветка правок и скелетоны
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { KeyboardEvent } from "react"
 import {
@@ -40,6 +41,7 @@ const EDIT_DEBOUNCE_MS = 450
 const HIGHLIGHT_MS = 1500
 const STRUCTURE_TIMEOUT_MS = 2000
 
+// отдельная строка блока с локальным draft, debounce-отправкой и разбиением по enter
 function BlockRow({
   block,
   total,
@@ -92,6 +94,7 @@ function BlockRow({
     }
   }
 
+  // отправка изменённого текста блока на сервер
   function commitDraft(nextText: string) {
     clearPendingTimer()
     const pending = pendingEditsRef.current
@@ -100,6 +103,7 @@ function BlockRow({
     onSendIdiom(idiomEditBlock(block.id, nextText))
   }
 
+  // локальное обновление текста с отложенной отправкой (debounce 450 мс)
   function handleChange(nextText: string) {
     setDraft(nextText)
     clearPendingTimer()
@@ -113,6 +117,7 @@ function BlockRow({
     commitDraft(draft)
   }
 
+  // ctrl+enter сразу сохраняет, enter делит абзац на два, shift+enter переносит строку
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
 
@@ -143,6 +148,7 @@ function BlockRow({
     }
   }
 
+  // переключение типа блока между заголовком и абзацем
   function handleToggleKind() {
     const nextKind: BlockKind = block.kind === "heading" ? "paragraph" : "heading"
     onSendIdiom(idiomSetKind(block.id, nextKind))
@@ -244,6 +250,7 @@ function BlockRow({
   )
 }
 
+// основной редактор документа: подсветка правок, скелетоны и защита от гонок структурных кликов
 export function BlockEditor({
   blocks,
   version,

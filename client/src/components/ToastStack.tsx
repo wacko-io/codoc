@@ -1,3 +1,4 @@
+// всплывающие уведомления в top layer (popover="manual") с автозакрытием и доступностью
 import { useEffect, useRef } from "react"
 
 export type ToastTone = "danger" | "success" | "info"
@@ -25,6 +26,7 @@ type AriaNotifyDocument = Document & {
   ariaNotify?: (announcement: string) => void
 }
 
+// озвучивание текста тоста для скринридеров через ariaNotify (если поддерживается браузером)
 function announceToast(text: string): void {
   const doc = document as AriaNotifyDocument
   if (typeof doc.ariaNotify === "function") {
@@ -36,6 +38,7 @@ function announceToast(text: string): void {
   }
 }
 
+// одна карточка уведомления с автозакрытием через 4 с и паузой при фокусе
 function ToastCard({ toast, onDismiss }: ToastCardProps) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pausedRef = useRef(false)
@@ -91,6 +94,7 @@ function ToastCard({ toast, onDismiss }: ToastCardProps) {
   )
 }
 
+// стек всплывающих уведомлений в top layer (popover="manual") с паузой автозакрытия по фокусу
 export function ToastStack({ toasts, suppressed, onDismiss }: ToastStackProps) {
   const regionRef = useRef<HTMLDivElement>(null)
   const visibleToasts = suppressed ? [] : toasts

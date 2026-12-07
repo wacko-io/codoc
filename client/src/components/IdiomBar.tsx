@@ -1,3 +1,4 @@
+// нижняя консоль ручного ввода 13 идиом с историей команд и интерактивной шпаргалкой
 import { useRef, useState } from "react"
 import type { FormEvent, KeyboardEvent } from "react"
 
@@ -11,6 +12,7 @@ interface IdiomExample {
   readonly example: string
 }
 
+// список всех 13 идиом с примерами для быстрой подстановки на защите
 const IDIOM_GUIDE: readonly IdiomExample[] = [
   { syntax: "показать документ", example: "показать документ" },
   { syntax: 'добавить заголовок "<текст>"', example: 'добавить заголовок "Итоги"' },
@@ -27,12 +29,14 @@ const IDIOM_GUIDE: readonly IdiomExample[] = [
   { syntax: "отменить", example: "отменить" }
 ]
 
+// консоль ручного ввода идиом с историей по стрелкам и сворачиваемой шпаргалкой
 export function IdiomBar({ disabled, onSendIdiom }: IdiomBarProps) {
   const [command, setCommand] = useState("")
   const [history, setHistory] = useState<readonly string[]>([])
   const [historyIndex, setHistoryIndex] = useState<number>(-1)
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // отправляет введённую идиому на сервер и сохраняет её в локальную историю
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const trimmed = command.trim()
@@ -44,6 +48,7 @@ export function IdiomBar({ disabled, onSendIdiom }: IdiomBarProps) {
     setCommand("")
   }
 
+  // перелистывание прошлых команд стрелками вверх/вниз
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "ArrowUp" && history.length > 0) {
       event.preventDefault()

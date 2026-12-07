@@ -1,3 +1,4 @@
+// реализация 5 mcp-инструментов: doc_stats, get_template, check_structure, notes_store и wiki_lookup
 import { randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises"
 import { setTimeout as delay } from "node:timers/promises"
@@ -47,6 +48,7 @@ function isBlock(value: unknown): value is Block {
     typeof value.text === "string"
 }
 
+// проверяет и возвращает массив блоков документа для аналитических тулов
 function readBlocks({ blocks }: Arguments): readonly Block[] {
   if (!Array.isArray(blocks) || !blocks.every(isBlock)) {
     throw new InvalidToolArguments("blocks должен содержать блоки с kind и text")
@@ -54,6 +56,7 @@ function readBlocks({ blocks }: Arguments): readonly Block[] {
   return blocks
 }
 
+// считает блоки, заголовки, слова, символы и время чтения документа
 function docStats(args: Arguments) {
   const blocks = readBlocks(args)
   let headings = 0
@@ -76,6 +79,7 @@ function docStats(args: Arguments) {
   }
 }
 
+// готовые русскоязычные шаблоны разделов для инструмента get_template
 const templates = {
   report: [
     { kind: "heading", text: "Отчёт о работе" },
@@ -103,6 +107,7 @@ const templates = {
   ]
 } satisfies Record<string, readonly Block[]>
 
+// отдаёт готовый русскоязычный шаблон документа по имени
 function getTemplate({ name }: Arguments) {
   if (typeof name !== "string" || !Object.hasOwn(templates, name)) {
     throw new InvalidToolArguments("Допустимые имена шаблонов: report, notes, plan, readme")
@@ -110,6 +115,7 @@ function getTemplate({ name }: Arguments) {
   return { name, blocks: templates[name as keyof typeof templates] }
 }
 
+// ищет структурные проблемы: пустые блоки, два заголовка подряд, длинные абзацы и дубли
 function checkStructure(args: Arguments) {
   const blocks = readBlocks(args)
   const issues: StructureIssue[] = []
@@ -154,6 +160,7 @@ async function readNotes(): Promise<Note[]> {
   return notes
 }
 
+// блокировка через mkdir защищает notes.json при одновременной записи из нескольких процессов
 async function lockNotes() {
   // Несколько MCP-процессов могут добавлять заметки в один файл.
   for (let attempt = 0; ; attempt++) {
@@ -167,6 +174,7 @@ async function lockNotes() {
   }
 }
 
+// атомарная запись новой заметки через временный файл и rename
 async function addNote(title: string, body: string): Promise<Note[]> {
   const pending = new URL(`notes.json.${randomUUID()}.tmp`, notesFile)
   await lockNotes()
@@ -187,6 +195,7 @@ async function addNote(title: string, body: string): Promise<Note[]> {
   }
 }
 
+// чтение, поиск и атомарная запись заметок в notes.json с файловым локом
 async function notesStore({ op, query, title, body }: Arguments) {
   if (op !== "list" && op !== "search" && op !== "add") {
     throw new InvalidToolArguments("op должен быть list, search или add")
@@ -216,6 +225,7 @@ async function notesStore({ op, query, title, body }: Arguments) {
   }
 }
 
+// справка из русской википедии с таймаутом 3 с и оффлайн-фолбэком без исключений
 async function wikiLookup({ query }: Arguments) {
   if (typeof query !== "string" || !query.trim()) {
     throw new InvalidToolArguments("query должен быть непустой строкой")
@@ -266,6 +276,7 @@ async function wikiLookup({ query }: Arguments) {
   }
 }
 
+// реестр всех 5 mcp-инструментов с json-схемами их аргументов
 export const tools: readonly Tool[] = [
   {
     name: "doc_stats",

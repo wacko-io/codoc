@@ -1,3 +1,4 @@
+// верхняя шапка: логотип codoc, статус ws, аватары онлайн-участников, экспорт .md и профиль
 import type { AppState, OnlineUser } from "../types"
 
 interface HeaderBarProps {
@@ -15,10 +16,12 @@ const STATUS_LABEL: Record<AppState["connectionStatus"], string> = {
   disconnected: "Нет связи"
 }
 
+// первая буква имени для круглого аватара участника
 function getInitial(name: string): string {
   return name.trim().slice(0, 1).toUpperCase() || "?"
 }
 
+// верхняя панель: логотип, спокойный ws-статус, аватары участников, экспорт и профиль
 export function HeaderBar({
   username,
   connectionStatus,

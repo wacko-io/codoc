@@ -1,4 +1,5 @@
 :- encoding(utf8).
+% главный модуль бота: ws-подключение к серверу, синхронизация kb, цикл llm/mcp и запуск a*
 :- module(codoc_bot, [run_bot/0]).
 :- set_prolog_flag(encoding, utf8).
 
@@ -10,6 +11,7 @@
 :- use_module(mcp_client, [mcp_start/1, mcp_list_tools/2, mcp_call_tool/4, mcp_stop/1]).
 :- use_module(planner, [plan_edits/3]).
 
+% точка входа бота: запускает mcp-server и держит ws-соединение с авто-реконнектом
 run_bot :-
     (   getenv('WS_URL', Url), Url \== ''
     ->  true
@@ -23,6 +25,7 @@ run_bot :-
         mcp_stop(MCP)
     ).
 
+% бесконечный цикл переподключения к ws с паузой 3 с при обрыве сервера
 reconnect_loop(Url, MCP, Tools) :-
     catch(
         setup_call_cleanup(
@@ -36,15 +39,17 @@ reconnect_loop(Url, MCP, Tools) :-
     sleep(3),
     reconnect_loop(Url, MCP, Tools).
 
+% инициализация одной ws-сессии: сброс локальной kb и отправка join с ролью bot
 bot_session(Session) :-
     Session = session(WS, _, _),
-    % После перезапуска сервера идентификаторы сообщений могут повториться.
+    % после перезапуска сервера id сообщений могут повториться, поэтому чистим kb
     kb_reset,
     send_json(WS, _{type:"join", user:"bot", role:"bot"}),
     writeln('Бот подключился к codoc как bot'),
     flush_output,
     listen_loop(Session).
 
+% главный цикл чтения входящих ws-кадров от clojure-сервера
 listen_loop(Session) :-
     Session = session(WS, _, _),
     ws_receive(WS, Frame, [format(json), value_string_as(string)]),
@@ -57,9 +62,10 @@ listen_loop(Session) :-
         listen_loop(Session)
     ).
 
+% разбор типа ws-фрейма: ping -> pong, text -> событие сервера
 handle_frame(Frame, Session) :-
     (   Frame.opcode == ping
-    ->  % SWI-Prolog обычно отвечает на ping ещё внутри ws_receive/3.
+    ->  % swi-prolog обычно отвечает на ping внутри ws_receive/3, но страхуемся явно
         Session = session(WS, _, _),
         ws_send(WS, pong(Frame.data))
     ;   Frame.opcode == text, is_dict(Frame.data)
@@ -67,6 +73,7 @@ handle_frame(Frame, Session) :-
     ;   true
     ).
 
+% синхронизирует базу фактов на state_sync и ловит @bot в chat_event
 handle_event(Event, Session) :-
     (   _{type:"state_sync", version:Version, blocks:Blocks} :< Event,
         integer(Version), is_list(Blocks),
@@ -75,6 +82,7 @@ handle_event(Event, Session) :-
     ;   _{type:"chat_event", message:Message} :< Event,
         chat_fields(Message, Id, User, Role, Text)
     ->  kb_add_chat(Id, User, Role, Text),
+        % игнорируем собственные сообщения бота, чтобы исключить бесконечный цикл @bot
         (   Role \== "bot", parse_bot_mention(Text, Query)
         ->  handle_mention(Session, User, Query)
         ;   true
@@ -84,6 +92,7 @@ handle_event(Event, Session) :-
     ;   true
     ).
 
+% конвертация json-блока и сообщения чата в пролог-термы для kb.pl
 json_block(Dict, block(Id, Kind, Text)) :-
     is_dict(Dict),
     _{id:Id, kind:KindName, text:Text} :< Dict,
@@ -100,10 +109,12 @@ chat_fields(Dict, Id, User, Role, Text) :-
     integer(Id), Id > 0,
     string(User), memberchk(Role, ["human", "bot"]), string(Text).
 
+% форматирует терм идиомы через dcg и отправляет на сервер
 send_idiom(WS, Term) :-
     format_idiom(Term, Text),
     send_json(WS, _{type:"idiom", text:Text}).
 
+% обновляет индикатор работы бота (thinking/editing/idle) в ui клиентов
 send_bot_status(WS, Status, Detail) :-
     send_json(WS, _{type:"bot_status", status:Status, detail:Detail}).
 
@@ -112,11 +123,13 @@ send_json(WS, Message) :-
     atom_json_dict(Json, Message, [width(0)]),
     ws_send(WS, string(Json)).
 
+% шлём команды плана по одной с паузой 0.35 с, эмулируя живого пользователя
 execute_plan(_, []).
 execute_plan(WS, [Term|Rest]) :-
     send_idiom(WS, Term),
     (Rest == [] -> true ; sleep(0.35), execute_plan(WS, Rest)).
 
+% обработка тега @bot с гарантированным сбросом статуса в idle при любой ошибке
 handle_mention(Session, _User, Query) :-
     Session = session(WS, _, _),
     setup_call_cleanup(
@@ -129,6 +142,7 @@ handle_mention(Session, _User, Query) :-
         send_bot_status(WS, "idle", "")
     ).
 
+% сквозной пайплайн: чтение kb -> llm/mcp -> a*-план -> отправка идиом и ответ в чат
 answer_mention(Session, Query) :-
     Session = session(WS, _, _),
     kb_get_blocks(Blocks),
@@ -144,6 +158,7 @@ answer_mention(Session, Query) :-
     ),
     send_idiom(WS, say(Reply)).
 
+% ограничиваем цикл tool-calling тремя шагами mcp на один запрос
 agent_loop(Session, Query, Blocks, History, StepsLeft, Response) :-
     Session = session(WS, MCP, Tools),
     require_success(llm_decide(Query, Blocks, Tools, History, Decision),
@@ -163,6 +178,7 @@ agent_loop(Session, Query, Blocks, History, StepsLeft, Response) :-
     ;   Response = Decision
     ).
 
+% для doc_stats и check_structure сами подставляем блоки из kb.pl, чтобы модель их не копировала
 tool_arguments(Name, Args, Blocks, ToolArgs) :-
     (   memberchk(Name, [doc_stats, check_structure])
     ->  maplist(block_json, Blocks, JsonBlocks),
@@ -172,6 +188,7 @@ tool_arguments(Name, Args, Blocks, ToolArgs) :-
 
 block_json(block(_, Kind, Text), _{kind:Kind, text:Text}).
 
+% пронумеровывает целевые пары Kind-Text с 1 перед передачей в a*-планировщик
 number_blocks([], _, []).
 number_blocks([Kind-Text|Rest], Id, [block(Id, Kind, Text)|Blocks]) :-
     block_kind(_, Kind),
@@ -179,6 +196,7 @@ number_blocks([Kind-Text|Rest], Id, [block(Id, Kind, Text)|Blocks]) :-
     NextId is Id + 1,
     number_blocks(Rest, NextId, Blocks).
 
+% переводит провал цели в понятную ошибку для отправки в чат
 require_success(Goal, Message) :-
     (once(Goal) -> true ; throw(error(codoc_bot(Message), _))).
 

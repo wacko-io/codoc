@@ -1,3 +1,4 @@
+// панель чата: сообщения участников и бота, живой статус бота, пресеты и быстрая вставка @bot
 import { useEffect, useRef, useState } from "react"
 import type { FormEvent, KeyboardEvent } from "react"
 import { idiomSay } from "../idioms"
@@ -11,12 +12,14 @@ interface ChatPanelProps {
   readonly onSendIdiom: (idiom: string) => void
 }
 
+// быстрые кнопки-пресеты для показа @bot и mcp-тулов
 const BOT_PRESETS = [
   "@bot проверь структуру",
   "@bot посчитай статистику",
   "@bot создай шаблон отчёта"
 ] as const
 
+// форматирует iso-время сообщения в локальный формат чч:мм
 function formatTime(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ""
@@ -26,12 +29,14 @@ function formatTime(iso: string): string {
   })
 }
 
+// текст плашки статуса бота, пока он думает или правит документ
 function getBotStatusText(botStatus: BotStatus): string {
   if (botStatus.detail.trim()) return botStatus.detail
   if (botStatus.status === "editing") return "Бот редактирует документ..."
   return "Бот думает..."
 }
 
+// лента чата: автоскролл, индикатор статуса бота и ime-безопасная отправка по enter
 export function ChatPanel({
   messages,
   username,
@@ -47,6 +52,7 @@ export function ChatPanel({
     feedEndRef.current?.scrollIntoView({ block: "end" })
   }, [messages.length, botStatus.status])
 
+  // отправка сообщения через идиому сказать "..."
   function submitMessage() {
     const trimmed = draft.trim()
     if (!trimmed || disabled) return
@@ -59,6 +65,7 @@ export function ChatPanel({
     submitMessage()
   }
 
+  // enter отправляет сообщение (с защитой от ime), shift+enter делает перенос строки
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
@@ -69,6 +76,7 @@ export function ChatPanel({
     }
   }
 
+  // подставляет @bot в начало инпута без дублирования
   function handleInsertBotTag() {
     setDraft(current => {
       const trimmedStart = current.trimStart()

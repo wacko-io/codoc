@@ -1,3 +1,4 @@
+// корневой экран приложения: ws-синхронизация, модалка входа, хоткеи и компоновка панелей
 import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import type { FormEvent, SyntheticEvent } from "react"
 import { BlockEditor } from "./components/BlockEditor"
@@ -11,6 +12,7 @@ import { USERNAME_STORAGE_KEY, appReducer, initialState } from "./store"
 import type { DocumentBlock } from "./types"
 import { createWsClient } from "./ws"
 
+// сохраняет имя только в пределах текущей вкладки
 function persistUsername(name: string): void {
   try {
     globalThis.sessionStorage?.setItem(USERNAME_STORAGE_KEY, name)
@@ -19,6 +21,7 @@ function persistUsername(name: string): void {
   }
 }
 
+// чистая конвертация блоков документа в markdown для экспорта
 export function blocksToMarkdown(blocks: readonly DocumentBlock[]): string {
   const sections = blocks.map(block =>
     block.kind === "heading" ? `# ${block.text}` : block.text
@@ -26,6 +29,7 @@ export function blocksToMarkdown(blocks: readonly DocumentBlock[]): string {
   return sections.length > 0 ? `${sections.join("\n\n")}\n` : ""
 }
 
+// корневой компонент: связывает useReducer, ws-адаптер, хоткеи и модалку входа
 export function App() {
   const [state, dispatch] = useReducer(appReducer, initialState)
   const [isNameModalOpen, setIsNameModalOpen] = useState(!initialState.username)
@@ -44,6 +48,7 @@ export function App() {
     setToasts(prev => prev.filter(item => item.id !== id))
   }, [])
 
+  // создаём один ws-клиент на время жизни приложения
   useEffect(() => {
     const client = createWsClient({
       onEvent: event => dispatch({ type: "SERVER_EVENT", event }),
@@ -56,11 +61,13 @@ export function App() {
     }
   }, [])
 
+  // подключаемся к серверу сразу после задания имени пользователя
   useEffect(() => {
     if (!state.username) return
     wsRef.current?.connect(state.username)
   }, [state.username])
 
+  // открываем и закрываем нативный <dialog> через showModal/close
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
@@ -95,12 +102,14 @@ export function App() {
     setIsNameModalOpen(false)
   }
 
+  // пробрасываем ошибки сервера из store в стек всплывающих уведомлений
   useEffect(() => {
     if (!state.toast) return
     pushToast("danger", state.toast)
     dispatch({ type: "DISMISS_TOAST" })
   }, [state.toast, pushToast])
 
+  // глобальные хоткеи: ctrl+k фокус в идиомы, ctrl+m фокус в чат
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if (isNameModalOpen || (!event.ctrlKey && !event.metaKey) || event.altKey) {
@@ -120,10 +129,12 @@ export function App() {
     return () => window.removeEventListener("keydown", handleGlobalKeyDown)
   }, [isNameModalOpen])
 
+  // отправка любой идиомы на clojure-сервер
   function handleSendIdiom(idiom: string) {
     wsRef.current?.sendIdiom(idiom)
   }
 
+  // скачивание текущего документа в виде .md файла
   function handleExportMarkdown() {
     if (state.blocks.length === 0) return
     const markdown = blocksToMarkdown(state.blocks)

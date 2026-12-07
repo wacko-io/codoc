@@ -1,12 +1,16 @@
+;; парсер 13 русскоязычных идиом и диспетчер их выполнения через stm
 (ns codoc.idioms
   (:require [clojure.string :as str]
             [codoc.state :as state]))
 
+;; шаблон строки в кавычках с поддержкой экранированных символов внутри
 (def ^:private quoted-pattern "\"((?:[^\"\\\\]|\\\\.)*)\"")
 
+;; стандартный ответ при нераспознанной команде
 (def ^:private unknown-command-error
   {:error "Неизвестная команда. Пример: добавить заголовок \"...\""})
 
+;; однопроходная замена, чтобы экранированный \\n не раскрывался повторно в перенос строки
 (defn unescape-text
   "Раскрывает экранированные последовательности \\\", \\n и \\\\ внутри кавычек."
   [s]
@@ -18,15 +22,18 @@
                    "\\" "\\"
                    whole))))
 
+;; приводим русские названия типов к внутренним heading/paragraph
 (defn- normalize-kind [word]
   (case (str/lower-case word)
     ("заголовок" "заголовком") "heading"
     ("абзац" "абзацем")        "paragraph"
     nil))
 
+;; флаг (?iu) обязателен в java regex для регистронезависимой кириллицы
 (defn- re-match [pattern text]
   (re-matches (re-pattern (str "(?iu)^" pattern "$")) text))
 
+;; чистый парсер всех 13 идиом в карту команды без побочных эффектов
 (defn parse-idiom
   "Чистая функция: разбирает русскоязычную идиому в карту команды или {:error ...}."
   [raw-text]
@@ -99,6 +106,7 @@
 
          unknown-command-error)))))
 
+;; считает затронутые блоки для подсветки правок в ui
 (defn- affected-indices [cmd blocks]
   (case (:op cmd)
     :add          [(count blocks)]
@@ -111,6 +119,7 @@
     :undo         []
     []))
 
+;; пробрасывает разобранную команду в нужную stm-операцию
 (defn- run-doc-command! [store cmd]
   (case (:op cmd)
     :add          (state/apply-doc-op! store state/add-block (:kind cmd) (:text cmd))
@@ -122,6 +131,7 @@
     :delete       (state/apply-doc-op! store state/delete-block (:index cmd))
     :undo         (state/undo-doc! store)))
 
+;; единая точка выполнения идиомы: парсинг + stm-обновление
 (defn execute-idiom!
   "Разбирает идиому и применяет её к STM-хранилищу.
    Возвращает карту результата {:kind :sync|:chat|:show|:error ...}."

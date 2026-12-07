@@ -1,7 +1,9 @@
+// функциональное управление состоянием клиента: начальное состояние и чистый редьюсер
 import type { AppState, LastChange, ServerEvent } from "./types"
 
 export const USERNAME_STORAGE_KEY = "codoc.username"
 
+// sessionStorage вместо localStorage, чтобы две вкладки на одном ноутбуке входили под разными именами
 function readUsername(): string {
   try {
     return globalThis.sessionStorage?.getItem(USERNAME_STORAGE_KEY) ?? ""
@@ -30,6 +32,7 @@ export type AppAction =
   | { type: "CLEAR_ERROR" }
   | { type: "DISMISS_TOAST" }
 
+// проверяем, изменился ли lastChange, чтобы не перезапускать подсветку блока на лишних state_sync
 function sameChange(previous: LastChange | null, incoming: LastChange | null): boolean {
   if (!previous || !incoming) return previous === incoming
   return previous.user === incoming.user && previous.idiom === incoming.idiom &&
@@ -37,6 +40,7 @@ function sameChange(previous: LastChange | null, incoming: LastChange | null): b
     previous.affected_indices.every((id, index) => id === incoming.affected_indices[index])
 }
 
+// иммутабельно применяет входящее событие сервера к состоянию
 function applyServerEvent(state: AppState, event: ServerEvent): AppState {
   switch (event.type) {
     case "state_sync":
@@ -59,6 +63,7 @@ function applyServerEvent(state: AppState, event: ServerEvent): AppState {
   }
 }
 
+// чистый редьюсер: возвращает новый объект состояния без мутаций (фп-стиль)
 export function appReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case "WS_STATUS":

@@ -1,3 +1,4 @@
+;; юнит-тесты парсера идиом, операций с блоками и конкурентных stm-транзакций
 (ns codoc.core-test
   (:require [clojure.data.json :as json]
             [clojure.test :refer [are deftest is]]
@@ -6,6 +7,7 @@
             [codoc.state :as state]
             [org.httpkit.server :as http]))
 
+;; проверка разбора всех 13 идиом и отклонения битых строк
 (deftest parse-commands
   (are [command expected] (= expected (parse-idiom command))
     "показать документ" {:op :show}
@@ -24,6 +26,7 @@
   (doseq [command ["" "стереть всё" "удалить блок А" "сказать без кавычек"]]
     (is (:error (parse-idiom command)) command)))
 
+;; проверка чистых операций редактирования и перенумерации блоков
 (deftest edit-blocks
   (let [a {:id 1 :kind "heading" :text "АБ"}
         b {:id 2 :kind "paragraph" :text "В"}

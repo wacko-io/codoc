@@ -1,5 +1,7 @@
+// чистые функции сборки 13 команд-идиом для отправки на clojure-сервер
 import type { BlockKind } from "./types"
 
+// экранируем спецсимволы внутри кавычек перед отправкой идиомы на сервер
 export function escapeIdiomText(text: string): string {
   return text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n")
 }
@@ -8,6 +10,7 @@ function quote(text: string): string {
   return '"' + escapeIdiomText(text) + '"'
 }
 
+// чистые конструкторы всех 13 русскоязычных идиом
 export const idiomShow = () => "показать документ"
 export const idiomUndo = () => "отменить"
 export const idiomAddHeading = (text: string) => "добавить заголовок " + quote(text)

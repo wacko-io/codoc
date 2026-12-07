@@ -1,12 +1,15 @@
+// точка входа mcp-сервера: цикл json-rpc 2.0 по stdio для initialize, tools/list и tools/call
 import { createInterface } from "node:readline"
 import { InvalidToolArguments, isObject, tools } from "./tools.js"
 
 type Id = string | number | null
 
+// формирует стандартный объект ошибки json-rpc 2.0
 function error(id: Id, code: number, message: string) {
   return { jsonrpc: "2.0", id, error: { code, message } }
 }
 
+// поиск и запуск инструмента по имени с обёрткой результата в формат mcp content
 async function callTool(id: Id, params: unknown) {
   if (!isObject(params)) return error(id, -32602, "Invalid tool call params")
 
@@ -30,6 +33,7 @@ async function callTool(id: Id, params: unknown) {
   }
 }
 
+// диспетчер json-rpc 2.0 методов: initialize, tools/list, tools/call
 async function handle(line: string) {
   let request: unknown
   try {
@@ -68,6 +72,7 @@ async function handle(line: string) {
   return { jsonrpc: "2.0", id, result }
 }
 
+// протокол mcp over stdio: один json-rpc объект на строку в stdout, логи строго в stderr
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
 for await (const line of input) {
   const response = await handle(line)

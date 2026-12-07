@@ -1,3 +1,4 @@
+// smoke-тест mcp-сервера: запускает dist/index.js по stdio и проверяет все 5 инструментов
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"
@@ -19,6 +20,7 @@ const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
 const lineIterator = lines[Symbol.asyncIterator]()
 let nextId = 1
 
+// отправляет один json-rpc запрос в stdin сервера и проверяет ответ из stdout
 async function rpcCall(method: string, params?: Record<string, unknown>): Promise<JsonRpcResponse> {
   const id = nextId++
   const payload = params ? { jsonrpc: "2.0", id, method, params } : { jsonrpc: "2.0", id, method }
@@ -34,6 +36,7 @@ async function rpcCall(method: string, params?: Record<string, unknown>): Promis
   return parsed
 }
 
+// достаёт json-объект результата из mcp-обёртки content[0].text
 function parseToolPayload(response: JsonRpcResponse): Record<string, unknown> {
   const result = response.result as { content?: Array<{ type: string; text: string }> } | undefined
   assert.ok(result && Array.isArray(result.content) && result.content.length > 0, "Missing tool content")

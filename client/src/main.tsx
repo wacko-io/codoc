@@ -1,3 +1,4 @@
+// точка входа react-приложения: подключение дизайн-токенов, стилей и монтирование App
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import "./styles/tokens.css"

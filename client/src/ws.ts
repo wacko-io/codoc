@@ -1,3 +1,4 @@
+// тонкий websocket-адаптер: подключение, валидация событий, отправка идиом и реконнект
 import type { AppState, OnlineUser, ServerEvent } from "./types"
 
 interface WsClientOptions {
@@ -20,6 +21,7 @@ function isChatMessage(value: unknown): boolean {
     typeof value.text === "string" && typeof value.ts === "string"
 }
 
+// валидация входящего json-события сервера перед передачей в reducer
 function isServerEvent(value: unknown): value is ServerEvent {
   if (!isRecord(value)) return false
 
@@ -53,6 +55,7 @@ function isServerEvent(value: unknown): value is ServerEvent {
   }
 }
 
+// безопасно парсит json-кадр и проверяет его структуру через type guard
 function decodeEvent(data: unknown): ServerEvent | undefined {
   if (typeof data !== "string") return
 
@@ -64,6 +67,7 @@ function decodeEvent(data: unknown): ServerEvent | undefined {
   }
 }
 
+// изолированный адаптер побочных эффектов: держит ws-соединение и переподключается каждые 2 с
 export function createWsClient({
   url = import.meta.env.VITE_WS_URL ?? "ws://localhost:8080/ws",
   onEvent,

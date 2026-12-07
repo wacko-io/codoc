@@ -1,4 +1,5 @@
 :- encoding(utf8).
+% автотесты бота на plunit: проверка dcg, базы фактов, оптимальности a* и mock-режима llm
 :- set_prolog_flag(encoding, utf8).
 
 :- use_module(library(plunit)).
@@ -7,7 +8,7 @@
 :- use_module(planner).
 :- use_module(llm).
 
-% Симулятор применения плана к списку пар Kind-Text для проверки корректности A*.
+% симулятор применения плана к списку пар Kind-Text для проверки корректности a*
 apply_plan(State, [], State).
 apply_plan(State, [Cmd|Rest], Final) :-
     apply_cmd(Cmd, State, Next),
