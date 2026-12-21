@@ -7,9 +7,12 @@
 :- use_module(library(http/websocket)).
 :- use_module(kb).
 :- use_module(dcg).
-:- use_module(llm, [llm_decide/5]).
+:- use_module(llm, [llm_decide/4]).
+:- use_module(actions, [run_tools/4]).
+:- use_module(library(time), [call_with_time_limit/2]).
 :- use_module(mcp_client, [mcp_start/1, mcp_list_tools/2, mcp_call_tool/4, mcp_stop/1]).
 :- use_module(planner, [plan_edits/3]).
+:- thread_local pending_mention/2.
 
 % точка входа бота: запускает mcp-server и держит ws-соединение с авто-реконнектом
 run_bot :-
@@ -44,12 +47,17 @@ bot_session(Session) :-
     Session = session(WS, _, _),
     % после перезапуска сервера id сообщений могут повториться, поэтому чистим kb
     kb_reset,
+    retractall(pending_mention(_, _)),
     send_json(WS, _{type:"join", user:"bot", role:"bot"}),
     writeln('Бот подключился к codoc как bot'),
     flush_output,
     listen_loop(Session).
 
 % главный цикл чтения входящих ws-кадров от clojure-сервера
+listen_loop(Session) :-
+    retract(pending_mention(User, Query)), !,
+    handle_mention(Session, User, Query),
+    listen_loop(Session).
 listen_loop(Session) :-
     Session = session(WS, _, _),
     ws_receive(WS, Frame, [format(json), value_string_as(string)]),
@@ -74,7 +82,7 @@ handle_frame(Frame, Session) :-
     ).
 
 % синхронизирует базу фактов на state_sync и ловит @bot в chat_event
-handle_event(Event, Session) :-
+handle_event(Event, _) :-
     (   _{type:"state_sync", version:Version, blocks:Blocks} :< Event,
         integer(Version), is_list(Blocks),
         maplist(json_block, Blocks, Terms)
@@ -84,7 +92,7 @@ handle_event(Event, Session) :-
     ->  kb_add_chat(Id, User, Role, Text),
         % игнорируем собственные сообщения бота, чтобы исключить бесконечный цикл @bot
         (   Role \== "bot", parse_bot_mention(Text, Query)
-        ->  handle_mention(Session, User, Query)
+        ->  assertz(pending_mention(User, Query))
         ;   true
         )
     ;   _{type:"error", message:Message} :< Event, string(Message)
@@ -123,11 +131,42 @@ send_json(WS, Message) :-
     atom_json_dict(Json, Message, [width(0)]),
     ws_send(WS, string(Json)).
 
-% шлём команды плана по одной с паузой 0.35 с, эмулируя живого пользователя
-execute_plan(_, []).
-execute_plan(WS, [Term|Rest]) :-
-    send_idiom(WS, Term),
-    (Rest == [] -> true ; sleep(0.35), execute_plan(WS, Rest)).
+% новые упоминания ждут в очереди, пока сервер подтверждает текущую правку
+wait_for(Session, Expected) :-
+    catch(call_with_time_limit(10, receive_until(Session, Expected)),
+          time_limit_exceeded, throw(error(codoc_bot("Сервер не подтвердил правку вовремя."), _))).
+
+receive_until(Session, Expected) :-
+    Session = session(WS, _, _),
+    ws_receive(WS, Frame, [format(json), value_string_as(string)]),
+    ( Frame.opcode == close -> throw(error(codoc_bot("Соединение закрыто."), _))
+    ; Frame.opcode == text, _{type:"error", message:Message} :< Frame.data ->
+        throw(error(codoc_bot(Message), _))
+    ; handle_frame(Frame, Session),
+      ( Frame.opcode == text, confirmed(Expected, Frame.data) -> true
+      ; receive_until(Session, Expected)
+      )
+    ).
+
+confirmed(ready, Event) :-
+    _{type:"bot_status_event", status:"editing"} :< Event.
+confirmed(change(Version, Text), Event) :-
+    _{type:"state_sync", version:Next} :< Event, Next > Version,
+    require_success((Next =:= Version + 1, _{user:"bot", idiom:Text} :< Event.last_change),
+                    "Документ изменился во время правки. Остановил план.").
+
+% шлём следующую идиому только после подтверждения предыдущей
+execute_plan(Session, [Term|Rest]) :-
+    Session = session(WS, _, _),
+    kb_get_version(Version),
+    % до своего статуса получим все изменения, накопившиеся за время ожидания
+    send_bot_status(WS, "editing", "Применяю A*-план правок..."),
+    wait_for(Session, ready),
+    require_success(kb_get_version(Version), "Документ уже изменился. Повтори просьбу."),
+    format_idiom(Term, Text),
+    send_json(WS, _{type:"idiom", text:Text}),
+    wait_for(Session, change(Version, Text)),
+    (Rest == [] -> true ; sleep(0.35), execute_plan(Session, Rest)).
 
 % обработка тега @bot с гарантированным сбросом статуса в idle при любой ошибке
 handle_mention(Session, _User, Query) :-
@@ -144,39 +183,36 @@ handle_mention(Session, _User, Query) :-
 
 % сквозной пайплайн: чтение kb -> llm/mcp -> a*-план -> отправка идиом и ответ в чат
 answer_mention(Session, Query) :-
-    Session = session(WS, _, _),
+    Session = session(WS, _, Tools),
     kb_get_blocks(Blocks),
-    agent_loop(Session, Query, Blocks, [], 3, respond(Reply, Target)),
-    (   Target == none
-    ->  true
-    ;   send_bot_status(WS, "editing", "Строю A*-план правок..."),
-        require_success(
-            (number_blocks(Target, 1, TargetBlocks), plan_edits(Blocks, TargetBlocks, Plan)),
-            "Не удалось построить план правок."
-        ),
-        execute_plan(WS, Plan)
+    require_success(llm_decide(Query, Blocks, Tools, Decision), "Не удалось получить ответ от модели."),
+    ( Decision = tools(Steps) ->
+        findall(Kind-Text, member(block(_, Kind, Text), Blocks), Pairs),
+        require_success(run_tools(call_mcp(Session, Blocks), Pairs, Steps, Response),
+                        "Не удалось проверить ответ MCP.")
+    ; Response = Decision
     ),
-    send_idiom(WS, say(Reply)).
+    Response = respond(Reply, Target),
+    ( Target == none -> Message = Reply
+    ; require_success(
+          (number_blocks(Target, 1, TargetBlocks), plan_edits(Blocks, TargetBlocks, Plan)),
+          "Не удалось построить план правок."
+      ),
+      ( Plan == [] -> Message = "Документ уже в таком состоянии."
+      ; execute_plan(Session, Plan),
+        require_success(kb_get_blocks(TargetBlocks), "Итоговый документ отличается от плана."),
+        Message = Reply
+      )
+    ),
+    send_idiom(WS, say(Message)).
 
-% ограничиваем цикл tool-calling тремя шагами mcp на один запрос
-agent_loop(Session, Query, Blocks, History, StepsLeft, Response) :-
-    Session = session(WS, MCP, Tools),
-    require_success(llm_decide(Query, Blocks, Tools, History, Decision),
-                    "Не удалось получить ответ от модели."),
-    (   Decision = call_tool(Name, Args)
-    ->  require_success(StepsLeft > 0, "Достигнут лимит из трёх вызовов MCP за запрос."),
-        format(string(Detail), 'Вызываю MCP: ~w', [Name]),
-        send_bot_status(WS, "thinking", Detail),
-        tool_arguments(Name, Args, Blocks, ToolArgs),
-        require_success(mcp_call_tool(MCP, Name, ToolArgs, Text),
-                        "Инструмент MCP не смог обработать запрос."),
-        atom_json_dict(Text, Result, []),
-        atom_string(Name, ToolName),
-        append(History, [tool_result(ToolName, Result)], NextHistory),
-        Remaining is StepsLeft - 1,
-        agent_loop(Session, Query, Blocks, NextHistory, Remaining, Response)
-    ;   Response = Decision
-    ).
+call_mcp(session(WS, MCP, _), Blocks, Name, Args, Result) :-
+    format(string(Detail), 'Вызываю MCP: ~w', [Name]),
+    send_bot_status(WS, "thinking", Detail),
+    tool_arguments(Name, Args, Blocks, ToolArgs),
+    require_success(mcp_call_tool(MCP, Name, ToolArgs, Text),
+                    "Инструмент MCP не смог обработать запрос."),
+    atom_json_dict(Text, Result, []), is_dict(Result).
 
 % для doc_stats и check_structure сами подставляем блоки из kb.pl, чтобы модель их не копировала
 tool_arguments(Name, Args, Blocks, ToolArgs) :-
