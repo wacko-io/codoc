@@ -1,6 +1,7 @@
 % проверка намерений модели и обработка результатов mcp
-:- module(actions, [checked_plan/4, run_tools/4]).
+:- module(actions, [checked_plan/4, run_tools/4, wiki_title/2, matching_paragraph/4]).
 :- use_module(library(pcre)).
+:- use_module(library(snowball), [snowball/3]).
 :- meta_predicate run_tools(3, +, +, -).
 
 % проверяем весь план до первого вызова mcp
@@ -41,9 +42,14 @@ intent("edit", _, _, _, _, edit).
 intent("clarify", _, _, _, _, clarify).
 intent("stats", "show", _, _, _, tool(doc_stats, args{}, show)).
 intent("structure", "show", _, _, _, tool(check_structure, args{}, show)).
-intent("wiki", Mode, Title, _, Query, tool(wiki_lookup, args{query:Title}, Use)) :-
+intent(Action, Mode, Raw, _, Query, tool(wiki_lookup, Args, Use)) :-
+    memberchk(Action, ["wiki", "wiki_detail"]),
     memberchk(Mode-Use, ["show"-show, "append"-append]),
-    search_term(Query, Title).
+    article_subject(Query, Raw, Title),
+    wiki_title(Query, Title, fragment),
+    ( Action == "wiki_detail" -> Args = args{query:Title, focus:Query}
+    ; Args = args{query:Title}
+    ).
 intent("template", Mode, Name, _, _, tool(get_template, args{name:Name}, Use)) :-
     memberchk(Name, ["report","notes","plan","readme"]),
     atom_string(Use, Mode).
@@ -58,12 +64,52 @@ intent("add_note", "show", Title, Body, Query, tool(notes_store, args{op:"add", 
 
 % не принимаем пустые значения, весь запрос и придуманные моделью данные
 search_term(Query, Term) :-
-    string_length(Term, N), between(1, 255, N),
+    valid_term(Term),
     string_lower(Query, Lower), string_lower(Term, Part),
-    Lower \== Part, once(sub_string(Lower, _, _, _, Part)),
+    Lower \== Part, once(sub_string(Lower, _, _, _, Part)).
+
+valid_term(Term) :-
+    string_length(Term, N), between(1, 255, N),
     \+ re_match("[{}\\[\\]\\r\\n]", Term).
 
-% каждый шаг выполняется один раз. ответы по инструментам не возвращаем на генерацию
+% Модель иногда дописывает пояснения в скобках. Явные уточнения пользователя сохраняем.
+article_subject(Query, Raw, Title) :-
+    ( \+ sub_string(Query, _, _, _, "("),
+      re_matchsub("^([^()]+?)\\s*\\(.*\\)$", Raw, Match, []) ->
+        Title = Match.1
+    ; Title = Raw
+    ).
+
+% Википедии нужен именительный падеж. Сверяем основы соседних слов только для статей.
+wiki_title(Source, Title) :-
+    wiki_title(Source, Title, full_or_fragment).
+
+wiki_title(Source, Title, Scope) :-
+    valid_term(Title),
+    stems(Source, Words), stems(Title, Wanted), Wanted = [_|_],
+    ( Scope == fragment -> Words \== Wanted ; true ),
+    once((append(_, Tail, Words), append(Wanted, _, Tail))).
+
+stems(Text, Stems) :-
+    string_lower(Text, Lower),
+    Separators = " \t\r\n,!?«»\"():;.",
+    split_string(Lower, Separators, Separators, Words),
+    maplist(snowball(russian), Words, Stems).
+
+% Уникальное совпадение по словам запроса, кроме названия самой статьи.
+matching_paragraph(Query, Title, Paragraphs, Match) :-
+    stems(Query, Words), stems(Title, Topic),
+    subtract(Words, Topic, Rest),
+    include(long_stem, Rest, Terms), Terms = [_|_],
+    include(mentions(Terms), Paragraphs, [Match]).
+
+long_stem(Stem) :- atom_length(Stem, N), N >= 4.
+
+mentions(Terms, Paragraph) :-
+    stems(Paragraph, Words),
+    once((member(Term, Terms), memberchk(Term, Words))).
+
+% каждый шаг выполняется один раз
 run_tools(Call, Pairs, Steps, respond(Reply, Target)) :-
     maplist(run_tool(Call, Pairs), Steps, Replies, Targets),
     atomics_to_string(Replies, "\n", Reply),
@@ -118,7 +164,7 @@ result(wiki_lookup, Args, Data, Mode, Pairs, Reply, Target) :-
       normalize_space(string(Text), Extract),
       ( Text == "" ->
           format(string(Reply), "~s. Краткого описания нет.\n~s", [Title, URL]), Target = none
-      ; short_extract(Text, Summary),
+      ; ( get_dict(focus, Args, _) -> Summary = Text ; short_extract(Text, Summary) ),
         format(string(Info), "~s\n~s", [Summary, URL]),
         ( Mode == show -> Reply = Info, Target = none
         ; memberchk(paragraph-Summary, Pairs) ->

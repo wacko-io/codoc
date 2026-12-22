@@ -258,6 +258,82 @@ test(wiki_title_must_come_from_subject) :-
     assertion(llm:title_fragment("что такое Clojure", _{title:"Clojure"}, "Clojure")),
     assertion(\+ llm:title_fragment("что такое Clojure", _{title:"Lisp"}, _)).
 
+test(wiki_strips_only_unrequested_qualifiers) :-
+    Step = _{action:"wiki", mode:"append", subject:"Prolog (programming language) (Prolog (язык программирования))", text:""},
+    Query = "найди статью по prolog и добавь в документ",
+    plan(Query, [Step], tools([tool(wiki_lookup, args{query:"Prolog"}, append)])),
+    assertion(\+ plan(Query, [Step.put(subject,"Lisp (Prolog)")], _)),
+    Title = "Меркурий (планета)",
+    plan("добавь из вики Меркурий (планета)", [Step.put(subject,Title)],
+         tools([tool(wiki_lookup, args{query:Title}, append)])).
+
+test(intent_token_limit_does_not_truncate_chat_or_edits) :-
+    Query = "найди статью по prolog и добавь в документ",
+    llm:request_body(parse_plan(Query, []), Query, body{}, Request),
+    assertion(between(128, 256, Request.max_tokens)),
+    assertion(llm:request_body(chat_reply, Query, body{}, body{})),
+    assertion(llm:request_body(checked_target(append, []), Query, body{}, body{})).
+
+test(truncated_intent_is_not_replayed_or_executed) :-
+    Query = "найди статью по prolog в википедии и напиши в документ",
+    Check = parse_plan(Query, [_{name:"wiki_lookup"}]),
+    Broken = "{\"steps\":[{\"action\":\"wiki\",\"mode\":\"append\",\"subject\":\"Prolog (lang) (lang)",
+    assertion(\+ llm:decode(Broken, Check, _)),
+    User = msg{role:user, content:Query},
+    llm:retry_messages(Check, [msg{role:system,content:"Правила"}, User], Broken, [System, User]),
+    assertion(\+ sub_string(System.content, _, _, _, Broken)),
+    Good = "{\"steps\":[{\"action\":\"wiki\",\"mode\":\"append\",\"subject\":\"prolog\",\"text\":\"\"}]}",
+    assertion(llm:decode(Good, Check, tools([tool(wiki_lookup, args{query:"prolog"}, append)]))).
+
+test(wiki_inflected_titles, [forall(member(Query-Title, [
+    "расскажи про Венеру в из википедии"-"Венера",
+    "в вики о Красной площади"-"Красная площадь",
+    "что сказано в Википедии о Санкт-Петербурге?"-"Санкт-Петербург",
+    "найди статью о теории вероятностей"-"Теория вероятностей"
+]))]) :-
+    Step = _{action:"wiki", mode:"show", subject:Title, text:""},
+    plan(Query, [Step], tools([tool(wiki_lookup, args{query:Title}, show)])),
+    assertion(llm:title_fragment(Query, _{title:Title}, Title)).
+
+test(wiki_rejects_invented_and_partial_titles, [forall(member(Title, [
+    "Марс", "Венера в телескопе", "Вен", "про Венеру из вики"
+]))]) :-
+    Step = _{action:"wiki", mode:"show", subject:Title, text:""},
+    assertion(\+ plan("про Венеру из вики", [Step], _)).
+
+test(wiki_detail_sends_only_article_title) :-
+    Query = "найди столицу Японии в вики и добавь в документ",
+    Step = _{action:"wiki_detail", mode:"append", subject:"Япония", text:""},
+    plan(Query, [Step], tools([tool(wiki_lookup, Args, append)])),
+    assertion(Args.focus == Query),
+    codoc_bot:tool_arguments(wiki_lookup, Args, [block(1, heading, "Личное")], Sent),
+    assertion(Sent == args{query:"Япония"}),
+    assertion(\+ plan(Query, [Step.put(mode, "replace")], _)).
+
+test(wiki_detail_no_source_no_write) :-
+    Data = _{ok:false, reason:"Нет сети"},
+    wiki_detail("Найди столицу Японии", Data, Result),
+    run_tools(fixed(Result), [], [tool(wiki_lookup, args{query:"Япония"}, append)], respond(_, none)).
+
+test(wiki_detail_selects_only_source_paragraphs) :-
+    Source = ["Введение.", "Первый шаг. Второй шаг."],
+    assertion(llm:select_paragraph(Source, _{id:2}, "Первый шаг. Второй шаг.")),
+    assertion(llm:select_paragraph(Source, _{id:0}, "")),
+    forall(member(Invalid, [-1, 3, "Чужой текст"]),
+           assertion(\+ llm:select_paragraph(Source, _{id:Invalid}, _))).
+
+test(wiki_detail_matches_specific_request) :-
+    Query = "найди в вики население Канады",
+    Intro = "Канада расположена в Северной Америке.",
+    Fact = "По численности населения занимает 36-е место в мире.",
+    assertion(matching_paragraph(Query, "Канада", [Intro, Fact], Fact)),
+    assertion(\+ matching_paragraph(Query, "Канада", [Intro], _)),
+    assertion(\+ matching_paragraph(Query, "Канада", [Fact, "Население растёт."], _)).
+
+test(note_search_still_requires_literal_term, [fail]) :-
+    Step = _{action:"search_notes", mode:"show", subject:"Венера", text:""},
+    plan("найди в заметках про Венеру", [Step], _).
+
 test(analytics_combined_without_repeats) :-
     Stats = _{action:"stats", mode:"show", subject:"", text:""},
     Check = _{action:"structure", mode:"show", subject:"", text:""},

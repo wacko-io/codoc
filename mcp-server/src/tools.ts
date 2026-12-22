@@ -225,23 +225,45 @@ async function notesStore({ op, query, title, body }: Arguments) {
   }
 }
 
-// справка из русской википедии с таймаутом 3 с и оффлайн-фолбэком без исключений
+// Повторная просьба про ту же статью в течение минуты не требует запроса к API.
+let lastArticle: { key: string, expires: number, data: object } | undefined
+
+// справка из русской википедии с таймаутом 8 с и оффлайн-фолбэком без исключений
 async function wikiLookup({ query }: Arguments) {
   if (typeof query !== "string" || !query.trim()) {
     throw new InvalidToolArguments("query должен быть непустой строкой")
   }
 
   const trimmed = query.trim()
-  const url = `https://ru.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(trimmed)}`
+  const key = trimmed[0].toUpperCase() + trimmed.slice(1)
+  if (lastArticle?.key === key && lastArticle.expires > Date.now()) return lastArticle.data
+
+  // В первом абзаце часто есть только определение. Берём вводный раздел статьи.
+  const params = new URLSearchParams({
+    action: "query", prop: "extracts", exintro: "1", explaintext: "1", exchars: "1200",
+    format: "json", formatversion: "2", redirects: "1", titles: trimmed
+  })
+  const url = `https://ru.wikipedia.org/w/api.php?${params}`
 
   try {
-    const response = await fetch(url, {
+    const options = {
       headers: {
         Accept: "application/json",
         "User-Agent": "codoc-mcp/1.0 (educational project)"
       },
-      signal: AbortSignal.timeout(3000)
-    })
+      signal: AbortSignal.timeout(8000)
+    }
+    let response = await fetch(url, options)
+    if (response.status === 429) {
+      const wait = Number(response.headers.get("Retry-After") ?? "1")
+      if (wait >= 0 && wait <= 1) {
+        await delay(wait * 1000)
+        response = await fetch(url, options)
+      }
+      if (response.status === 429) {
+        return { ok: false, reason: "Википедия временно ограничила запросы. Попробуй позже", query: trimmed }
+      }
+    }
 
     if (response.status === 404) {
       return { ok: false, reason: "Статья не найдена в Википедии", query: trimmed }
@@ -251,25 +273,26 @@ async function wikiLookup({ query }: Arguments) {
     }
 
     const payload: unknown = await response.json()
-    if (!isObject(payload) || typeof payload.title !== "string") {
+    const pages = isObject(payload) && isObject(payload.query) ? payload.query.pages : null
+    const page = Array.isArray(pages) && pages.length === 1 ? pages[0] : null
+    if (!isObject(page) || typeof page.title !== "string") {
       return { ok: false, reason: "Некорректный ответ Wikipedia API", query: trimmed }
     }
+    if (page.missing || page.invalid) {
+      return { ok: false, reason: "Статья не найдена в Википедии", query: trimmed }
+    }
 
-    const extract = typeof payload.extract === "string" ? payload.extract : ""
-    const contentUrls = isObject(payload.content_urls) ? payload.content_urls : null
-    const desktop = contentUrls && isObject(contentUrls.desktop) ? contentUrls.desktop : null
-    const pageUrl =
-      desktop && typeof desktop.page === "string"
-        ? desktop.page
-        : `https://ru.wikipedia.org/wiki/${encodeURIComponent(payload.title)}`
-
-    return { ok: true, title: payload.title, extract, url: pageUrl }
+    const extract = typeof page.extract === "string" ? page.extract : ""
+    const pageUrl = `https://ru.wikipedia.org/wiki/${encodeURIComponent(page.title.replaceAll(" ", "_"))}`
+    const data = { ok: true, title: page.title, extract, url: pageUrl }
+    lastArticle = { key, expires: Date.now() + 60_000, data }
+    return data
   } catch (failure) {
     const isTimeout = failure instanceof Error && failure.name === "TimeoutError"
     return {
       ok: false,
       reason: isTimeout
-        ? "Превышен таймаут запроса к Википедии (3 с)"
+        ? "Превышен таймаут запроса к Википедии (8 с)"
         : "Не удалось обратиться к Википедии (оффлайн-режим)",
       query: trimmed
     }

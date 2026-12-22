@@ -7,7 +7,7 @@
 :- use_module(library(http/websocket)).
 :- use_module(kb).
 :- use_module(dcg).
-:- use_module(llm, [llm_decide/4]).
+:- use_module(llm, [llm_decide/4, wiki_detail/3]).
 :- use_module(actions, [run_tools/4]).
 :- use_module(library(time), [call_with_time_limit/2]).
 :- use_module(mcp_client, [mcp_start/1, mcp_list_tools/2, mcp_call_tool/4, mcp_stop/1]).
@@ -212,13 +212,19 @@ call_mcp(session(WS, MCP, _), Blocks, Name, Args, Result) :-
     tool_arguments(Name, Args, Blocks, ToolArgs),
     require_success(mcp_call_tool(MCP, Name, ToolArgs, Text),
                     "Инструмент MCP не смог обработать запрос."),
-    atom_json_dict(Text, Result, []), is_dict(Result).
+    atom_json_dict(Text, Data, []), is_dict(Data),
+    ( Name == wiki_lookup, get_dict(focus, Args, Query) ->
+        wiki_detail(Query, Data, Result)
+    ; Result = Data
+    ).
 
 % для doc_stats и check_structure сами подставляем блоки из kb.pl, чтобы модель их не копировала
 tool_arguments(Name, Args, Blocks, ToolArgs) :-
     (   memberchk(Name, [doc_stats, check_structure])
     ->  maplist(block_json, Blocks, JsonBlocks),
         put_dict(blocks, Args, JsonBlocks, ToolArgs)
+    ;   Name == wiki_lookup
+    ->  ToolArgs = args{query:Args.query}
     ;   ToolArgs = Args
     ).
 
